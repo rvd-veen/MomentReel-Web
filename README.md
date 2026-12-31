@@ -13,7 +13,7 @@ MomentReel in de browser: zet video's, foto's en muziek samen op je eigen server
 De pagina werkt op een telefoon en op een computer, in het Nederlands of Engels. Kies rechtsboven **NL** of **EN**. De eerste keer volgt de pagina de taal van je browser; je keuze wordt op dat apparaat onthouden.
 
 1. **Video's en foto's**: tik op *+ Toevoegen*. De bestanden worden naar je server geüpload. Pas de volgorde aan met ↑ ↓ of sorteer ze.
-2. **Waarvoor?**: tik op *Memory ball*, *Tv*, *Mobiel* of *Anders*. De passende instellingen worden vooraf ingevuld; pas aan wat je wilt.
+2. **Waarvoor?**: tik op *Memory ball*, *Tv*, *Mobiel*, *Anders* of *Socials*. Bij *Socials* kies je het platform (YouTube en Shorts, TikTok, Instagram, Facebook, LinkedIn, X of WhatsApp-status). De passende instellingen worden vooraf ingevuld; pas aan wat je wilt.
 3. **Maken**: bekijk eventueel een *Korte demo*. Tik dan op *Maak video…*, controleer het overzicht en geef akkoord. Je mag de pagina sluiten; de server werkt door.
 4. **Downloaden**: speel het resultaat af in de browser of download het.
 
@@ -30,7 +30,7 @@ Met *Nieuwe video* begin je opnieuw: de lijst, titel, muziek en instellingen wor
 
 | Instelling | Wat het doet |
 |---|---|
-| Waarvoor? | Memory ball, Tv, Mobiel of Anders, elk met eigen beginwaarden. Formaten: memory ball 480×480, vierkant 720 of 1080, tv 720p, 1080p, 2K (2560×1440) of 4K (3840×2160), telefoon staand. De pagina zegt welk formaat bij je bestanden past |
+| Waarvoor? | Memory ball, Tv, Mobiel, Anders of Socials, elk met eigen beginwaarden. Socials kent ook staand 4:5 en 1440 × 2560. Formaten: memory ball 480×480, vierkant 720 of 1080, tv 720p, 1080p, 2K (2560×1440) of 4K (3840×2160), telefoon staand. De pagina zegt welk formaat bij je bestanden past |
 | Belasting server | Hoeveel de server mag werken: vol, half of rustig (helft of kwart van de processorkernen) |
 | Kwaliteit | Normaal, Hoog of Beste; hoger geeft een groter bestand |
 | Samenvoegen tot één video | Aan: alles achter elkaar. Uit: een aparte video per bestand |
@@ -120,7 +120,7 @@ MomentReel in the browser: put videos, photos and music together on your own ser
 The page works on a phone and on a computer, in English or Dutch. Choose **EN** or **NL** at the top right. The first time it follows the language of your browser; your choice is remembered on that device.
 
 1. **Videos and photos**: tap *+ Add*. Files are uploaded to your server. Change the order with ↑ ↓ or sort them.
-2. **What is it for?**: tap *Memory ball*, *TV*, *Mobile* or *Other*. Suitable settings are filled in; change what you like.
+2. **What is it for?**: tap *Memory ball*, *TV*, *Mobile*, *Other* or *Socials*. With *Socials* you pick the platform (YouTube and Shorts, TikTok, Instagram, Facebook, LinkedIn, X or WhatsApp status). Suitable settings are filled in; change what you like.
 3. **Make**: watch a *Short demo* if you want. Then tap *Make video…*, check the summary and confirm. You may close the page; the server keeps working.
 4. **Download**: play the result in the browser or download it.
 
@@ -137,7 +137,7 @@ The page works on a phone and on a computer, in English or Dutch. Choose **EN** 
 
 | Setting | What it does |
 |---|---|
-| What is it for? | Memory ball, TV, mobile or other, each with its own starting values. Sizes: memory ball 480×480, square 720 or 1080, TV 720p, 1080p, 2K (2560×1440) or 4K (3840×2160), portrait phone. The page says which size suits your files |
+| What is it for? | Memory ball, TV, mobile, other or socials, each with its own starting values. Socials also offers portrait 4:5 and 1440 × 2560. Sizes: memory ball 480×480, square 720 or 1080, TV 720p, 1080p, 2K (2560×1440) or 4K (3840×2160), portrait phone. The page says which size suits your files |
 | Server load | How much the server may work: full, half or calm (half or a quarter of the processor cores) |
 | Quality | Normal, high or best; higher makes a larger file |
 | Join into one video | On: one video. Off: a separate video per file |

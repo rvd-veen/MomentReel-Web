@@ -302,6 +302,9 @@ impl Msg {
             SizeLabel => t!("Formaat", "Size"),
             QualityLabel => t!("Kwaliteit", "Quality"),
             SizeName(w, h) => match (*w, *h) {
+                (1080, 1350) => t!("Staand 4:5 (1080 × 1350)", "Portrait 4:5 (1080 × 1350)"),
+                (1440, 1800) => t!("Staand 4:5 (1440 × 1800)", "Portrait 4:5 (1440 × 1800)"),
+                (1440, 2560) => t!("Staand (1440 × 2560)", "Portrait (1440 × 2560)"),
                 (480, 480) => t!("Memory ball (480 × 480)", "Memory ball (480 × 480)"),
                 (720, 720) => t!("Vierkant (720 × 720)", "Square (720 × 720)"),
                 (1080, 1080) => t!("Vierkant (1080 × 1080)", "Square (1080 × 1080)"),
