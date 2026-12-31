@@ -17,6 +17,39 @@ De pagina werkt op een telefoon en op een computer.
 3. **Maken**: tik op *Maak video*. Je mag de pagina sluiten; de server werkt door.
 4. **Downloaden**: speel het resultaat af in de browser of download het.
 
+<table>
+<tr><td width="50%" valign="top"><img src="docs/1-bestanden.png" width="100%" alt="1. Bestanden toevoegen"><br><sub>1. Bestanden toevoegen</sub></td><td width="50%" valign="top"><img src="docs/2-instellingen.png" width="100%" alt="2. Instellingen"><br><sub>2. Instellingen</sub></td></tr>
+<tr><td width="50%" valign="top"><img src="docs/3-maken.png" width="100%" alt="3. Video maken"><br><sub>3. Video maken</sub></td><td width="50%" valign="top"><img src="docs/4-downloaden.png" width="100%" alt="4. Downloaden"><br><sub>4. Downloaden</sub></td></tr>
+</table>
+
+<p align="center"><img src="docs/donker.png" width="300" alt="Donkere weergave"><br><sub>Op een toestel in donkere modus is de pagina donker.</sub></p>
+
+### Wat je kunt instellen
+
+| Instelling | Wat het doet |
+|---|---|
+| Waarvoor? | Formaat: memory ball 480×480, vierkant 720 of 1080, tv 720p of 1080p, telefoon staand |
+| Kwaliteit | Normaal, Hoog of Beste; hoger geeft een groter bestand |
+| Samenvoegen tot één video | Aan: alles achter elkaar. Uit: een aparte video per bestand |
+| Beeld vullen | Snijdt de randen weg in plaats van balken te tonen |
+| Zachte overgangen | Laat de delen in- en uitfaden |
+| Seconden per foto | Hoe lang elke foto in beeld blijft |
+| Titel | Een titel van 3 seconden aan het begin, desgewenst over het eerste beeld |
+| Muziek | Eigen muziek eronder, met apart volume voor muziek en video's |
+| Videokaart | Sneller maken; lukt het niet, dan doet de processor het |
+
+### Zo gaat je bestand door de app
+
+```mermaid
+flowchart LR
+    A[Telefoon of pc] -->|uploaden| B[Jouw server]
+    B --> C{Videokaart lukt?}
+    C -->|ja| D[Maken met videokaart]
+    C -->|nee| E[Maken met processor]
+    D --> F[Afspelen of downloaden]
+    E --> F
+```
+
 ### Starten
 
 Plak deze stack in Portainer (*Stacks → Add stack*), of bewaar hem als `docker-compose.yml` en draai `docker compose up -d`. Open daarna `http://jouw-server:8080`. Je hoeft zelf niets te bouwen: GitHub Actions maakt de image.
@@ -70,6 +103,39 @@ The page is in Dutch and works on a phone and on a computer.
 2. **Instellingen**: choose what the video is for, the quality, a title, music and more. Options that have no effect are greyed out or hidden.
 3. **Maken**: tap *Maak video*. You may close the page; the server keeps working.
 4. **Downloaden**: play the result in the browser or download it.
+
+<table>
+<tr><td width="50%" valign="top"><img src="docs/1-bestanden.png" width="100%" alt="1. Add files"><br><sub>1. Add files</sub></td><td width="50%" valign="top"><img src="docs/2-instellingen.png" width="100%" alt="2. Settings"><br><sub>2. Settings</sub></td></tr>
+<tr><td width="50%" valign="top"><img src="docs/3-maken.png" width="100%" alt="3. Make the video"><br><sub>3. Make the video</sub></td><td width="50%" valign="top"><img src="docs/4-downloaden.png" width="100%" alt="4. Download"><br><sub>4. Download</sub></td></tr>
+</table>
+
+<p align="center"><img src="docs/donker.png" width="300" alt="Dark mode"><br><sub>On a device in dark mode the page is dark.</sub></p>
+
+### Settings
+
+| Setting (on the page) | What it does |
+|---|---|
+| Waarvoor? | Size: memory ball 480×480, square 720 or 1080, TV 720p or 1080p, portrait phone |
+| Kwaliteit | Quality: normal, high or best; higher makes a larger file |
+| Samenvoegen tot één video | On: one video. Off: a separate video per file |
+| Beeld vullen | Crops the edges instead of showing bars |
+| Zachte overgangen | Fades the parts in and out |
+| Seconden per foto | How long each photo is shown |
+| Titel | A 3 second title at the start, optionally over the first picture |
+| Muziek | Your own music, with separate volumes for music and videos |
+| Videokaart | Faster; when it fails the processor does the work |
+
+### What happens to your file
+
+```mermaid
+flowchart LR
+    A[Phone or PC] -->|upload| B[Your server]
+    B --> C{Graphics card works?}
+    C -->|yes| D[Made with graphics card]
+    C -->|no| E[Made with processor]
+    D --> F[Play or download]
+    E --> F
+```
 
 ### Start
 
