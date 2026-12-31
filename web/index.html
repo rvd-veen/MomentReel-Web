@@ -114,6 +114,10 @@
     <label class="field">Volume muziek <input id="music_volume" type="range" min="0" max="100" value="40"></label>
     <label class="field">Volume van je video's <input id="video_volume" type="range" min="0" max="100" value="100"></label>
     </div>
+    <label class="field">Hoe zwaar mag de server werken?
+      <select id="load"><option value="2">Vol: het snelst</option><option value="1">Half: ruimte voor andere dingen</option><option value="0">Rustig: duurt het langst</option></select>
+    </label>
+    <div class="soft">Half gebruikt de helft van de processorkernen, rustig een kwart. De videokaart valt hier niet onder.</div>
     <label class="field">Sneller maken met de videokaart <input id="card" type="checkbox" checked></label>
     <div class="soft">Lukt de videokaart niet, dan doet de processor het. Speelt de memory ball het resultaat niet af, zet dit dan uit.</div>
   </section>
@@ -161,7 +165,7 @@
 </main>
 <script>
 const $ = id => document.getElementById(id);
-const settings = ['format','quality','combine','fill','fade','seconds','title','title_on_picture','music_volume','video_volume','card'];
+const settings = ['format','quality','combine','fill','fade','seconds','title','title_on_picture','music_volume','video_volume','card','load'];
 let order = [], files = new Map(), state = null, uploading = false, timer, shown = '', wasRunning = false;
 
 // The page is written in Dutch; this is the English for each of its texts.
@@ -179,6 +183,8 @@ const EN = {
   'Samenvoegen tot één video': 'Join into one video', 'Beeld vullen (randen wegsnijden)': 'Fill the screen (crop edges)', 'Zachte overgangen': 'Soft transitions',
   'Seconden per foto': 'Seconds per photo', 'Titel aan het begin': 'Title at the start', 'niet verplicht': 'optional', 'Titel over het eerste beeld': 'Title over the first picture',
   'Muziek kiezen': 'Choose music', 'Muziek weghalen': 'Remove music', 'Geen muziek': 'No music', 'Volume muziek': 'Music volume', "Volume van je video's": 'Volume of your videos',
+  'Hoe zwaar mag de server werken?': 'How hard may the server work?', 'Vol: het snelst': 'Full: fastest', 'Half: ruimte voor andere dingen': 'Half: room for other things', 'Rustig: duurt het langst': 'Calm: takes longest',
+  'Half gebruikt de helft van de processorkernen, rustig een kwart. De videokaart valt hier niet onder.': 'Half uses half of the processor cores, calm a quarter. The graphics card is not limited by this.',
   'Sneller maken met de videokaart': 'Faster with the graphics card',
   'Lukt de videokaart niet, dan doet de processor het. Speelt de memory ball het resultaat niet af, zet dit dan uit.': 'If the graphics card fails, the processor does it. If your memory ball cannot play the result, turn this off.',
   '3. Maken': '3. Make', 'Maak video': 'Make video', 'Overslaan': 'Skip', 'Alles overslaan': 'Skip all', 'Stoppen': 'Stop', 'Meldingen': 'Messages',
@@ -403,7 +409,7 @@ $('sort').onchange = () => {
 $('make').onclick = () => {
   const wanted = { ids: order };
   for (const id of settings) wanted[id] = $(id).type === 'checkbox' ? $(id).checked : $(id).value;
-  for (const id of ['format','quality','seconds','music_volume','video_volume']) wanted[id] = Number(wanted[id]);
+  for (const id of ['format','quality','seconds','music_volume','video_volume','load']) wanted[id] = Number(wanted[id]);
   $('make').disabled = true;
   act('/api/make', JSON.stringify(wanted));
 };

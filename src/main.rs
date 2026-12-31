@@ -626,7 +626,9 @@ fn make(app: &Arc<App>, wanted: &Value) -> Reply {
         *app.cancel.lock().unwrap() = cancel.clone();
     }
     let app = app.clone();
+    let load = number("load", 2);
     std::thread::spawn(move || {
+        momentreel_web::platform::limit_load(load);
         let run = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
             convert::process(&job, &app.tools, &cancel, &|event| follow(&app, event));
         }));
