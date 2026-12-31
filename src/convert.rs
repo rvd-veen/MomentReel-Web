@@ -166,12 +166,77 @@ pub struct Job {
     /// Dissolve between source i-1 and i where `blend[i]`, like a film director cuts within one
     /// scene; empty means never. Where it is false the parts go through black (`fade`).
     pub blend: Vec<bool>,
+    /// The colour style of the whole video.
+    pub style: Style,
     /// Let photos move slowly.
     pub motion: bool,
     /// Shown before the first part of a combined video.
     pub title: Option<Title>,
     /// Cuts every part to at most this many seconds; used for the sample.
     pub limit: Option<f64>,
+}
+
+/// A colour style for the whole video. Each is one mix of red, green and blue, so that the
+/// preview in the window shows exactly what FFmpeg will make.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Default)]
+pub enum Style {
+    #[default]
+    Original,
+    Vivid,
+    Warm,
+    Cool,
+    Mono,
+    Nostalgia,
+}
+
+impl Style {
+    pub const ALL: [Style; 6] = [Style::Original, Style::Vivid, Style::Warm, Style::Cool, Style::Mono, Style::Nostalgia];
+
+    pub fn key(self) -> &'static str {
+        ["original", "vivid", "warm", "cool", "mono", "nostalgia"][self as usize]
+    }
+
+    pub fn from_key(key: &str) -> Style {
+        Self::ALL.into_iter().find(|s| s.key() == key).unwrap_or_default()
+    }
+
+    /// How much of the old red, green and blue goes into each new one.
+    fn mix(self) -> Option<[[f32; 3]; 3]> {
+        Some(match self {
+            Style::Original => return None,
+            // Saturation times 1.35, around the brightness the eye sees.
+            Style::Vivid => [[1.245, -0.205, -0.040], [-0.105, 1.145, -0.040], [-0.105, -0.205, 1.310]],
+            Style::Warm => [[1.10, 0.0, 0.0], [0.0, 1.02, 0.0], [0.0, 0.0, 0.86]],
+            Style::Cool => [[0.90, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.13]],
+            Style::Mono => [[0.299, 0.587, 0.114]; 3],
+            Style::Nostalgia => [[0.39, 0.75, 0.18], [0.34, 0.68, 0.16], [0.27, 0.53, 0.13]],
+        })
+    }
+
+    fn filter(self) -> Option<String> {
+        let m = self.mix()?;
+        let names = ["rr", "rg", "rb", "gr", "gg", "gb", "br", "bg", "bb"];
+        let parts: Vec<String> = names.iter().zip(m.iter().flatten()).map(|(n, v)| format!("{n}={v:.3}")).collect();
+        Some(format!("colorchannelmixer={},format=yuv420p", parts.join(":")))
+    }
+
+    /// The same change on the pixels of a preview (red, green, blue, opacity).
+    pub fn apply(self, pixels: &mut [u8]) {
+        let Some(m) = self.mix() else { return };
+        for pixel in pixels.as_chunks_mut::<4>().0 {
+            let old = [f32::from(pixel[0]), f32::from(pixel[1]), f32::from(pixel[2])];
+            for (channel, row) in pixel.iter_mut().zip(m) {
+                *channel = (row[0] * old[0] + row[1] * old[1] + row[2] * old[2]).round().clamp(0.0, 255.0) as u8;
+            }
+        }
+    }
+}
+
+/// Adds the colour style to the picture of one part.
+fn colour(args: &mut [OsString], style: Style) {
+    if let (Some(filter), Some(i)) = (style.filter(), args.iter().position(|a| a == "-vf")) {
+        args[i + 1] = format!("{},{filter}", args[i + 1].to_string_lossy()).into();
+    }
 }
 
 /// What the user changed in one file. The file itself is never touched.
@@ -1209,6 +1274,7 @@ fn combine(job: &Job, tools: &Tools, work: &Path, gpu: &mut Gpu, cancel: &Atomic
             add_motion(&mut args, &job.output, seconds_for(job, i), i % 2 == 0);
         }
         let mut args = adjust(args, &part, fades(job, i, titled));
+        colour(&mut args, job.style);
         if !job.blend.is_empty() {
             cuttable(&mut args);
         }
@@ -1384,7 +1450,8 @@ pub fn process(job: &Job, tools: &Tools, cancel: &AtomicBool, send: &dyn Fn(Even
             if job.motion && is_photo(source) {
                 add_motion(&mut args, &job.output, seconds_for(job, i), i % 2 == 0);
             }
-            let args = adjust(args, &part, (job.fade, job.fade));
+            let mut args = adjust(args, &part, (job.fade, job.fade));
+            colour(&mut args, job.style);
             let converted = gpu.make(job, tools, i, &args, &partial, cancel, send, part.length);
             let result = converted.and_then(|_| {
                 if has_content(&partial) { add_music(job, tools, &partial, cancel) } else { Ok(()) }
@@ -1478,6 +1545,10 @@ fn title_segment(job: &Job, tools: &Tools, work: &Path, title: &Title, first: Op
         execute(&tools.ffmpeg, &args, cancel, &job.control.pause, None, Some(work))?;
         // Darkened so that the text stays readable. Not with colorlevels: FFmpeg 9.1 crashes
         // in it on some processors under Windows.
+        // The first picture already has the style; a photo of one's own gets it here.
+        if let Some(style) = own.and_then(|_| job.style.filter()) {
+            filters.push(style);
+        }
         filters.push("format=yuv420p,drawbox=color=black@0.45:t=fill".to_string());
     }
     for (i, line) in lines.iter().enumerate() {

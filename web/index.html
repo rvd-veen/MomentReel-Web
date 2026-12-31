@@ -72,6 +72,10 @@
   .devices button { flex-direction:column; gap:4px; padding:8px 2px; font-size:13px; line-height:1.15; }
   .devices svg { width:20px; height:20px; fill:none; stroke:currentColor; stroke-width:1.6; }
   .devices button[aria-pressed=true] { border-color:var(--accent); box-shadow:inset 0 0 0 1px var(--accent); color:var(--accent); font-weight:600; }
+  #styles { display:grid; grid-template-columns:repeat(6, 1fr); gap:6px; margin-bottom:8px; }
+  #styles button { padding:0; min-width:0; min-height:0; aspect-ratio:1; border-radius:12px; overflow:hidden; border:3px solid transparent; }
+  #styles button[aria-checked=true] { border-color:var(--accent); }
+  #styles canvas { display:block; width:100%; height:100%; }
   .seg { display:flex; gap:2px; padding:2px; border-radius:9px; background:var(--line); }
   .seg button { border:0; background:transparent; min-height:36px; padding:4px 12px; font-size:14px; }
   .seg button[aria-pressed=true] { background:var(--card); font-weight:600; box-shadow:0 1px 2px rgba(0,0,0,.25); }
@@ -213,6 +217,9 @@
     <div class="soft" id="smoothhint">Als een regisseur: beelden vloeien in elkaar over. Zit er meer dan zes uur tussen, dan eerst even naar zwart.</div>
     <label class="field">Maak het levendig <input id="lively" type="checkbox"></label>
     <div class="soft">Foto’s bewegen langzaam mee.</div>
+    <div class="field">Stijl <span id="stylename" class="soft"></span></div>
+    <input id="style" type="hidden" value="original">
+    <div id="styles" role="radiogroup" aria-label="Stijl"></div>
     <label class="field">Samenvoegen tot één video <input id="combine" type="checkbox" checked></label>
     <label class="field" id="secondsrow">Seconden per foto <input id="seconds" type="number" min="1" max="60" value="4"></label>
     <label class="field">Titel aan het begin <input id="title" type="text" maxlength="40" placeholder="niet verplicht"></label>
@@ -321,7 +328,7 @@
 </main>
 <script>
 const $ = id => document.getElementById(id);
-const settings = ['device','platform','format','quality','combine','fill','fade','director','lively','seconds','title','title_on_picture','music_volume','video_volume','music_fade_in','music_fade_out','music_repeat','card','load'];
+const settings = ['device','platform','format','quality','combine','fill','fade','director','style','lively','seconds','title','title_on_picture','music_volume','video_volume','music_fade_in','music_fade_out','music_repeat','card','load'];
 let own = false, order = [], files = new Map(), state = null, uploading = false, timer, shown = '', wasRunning = false;
 
 // The page is written in Dutch; this is the English for each of its texts.
@@ -355,7 +362,7 @@ const EN = {
   'Vast formaat: 480 × 480': 'Fixed size: 480 × 480', 'Meer pixels kan de bol niet tonen.': 'The ball cannot show more pixels.', 'Aanbevolen': 'Advised', 'Voeg bestanden toe voor een advies.': 'Add files to get advice.',
   'Past bij de scherpte van je bestanden.': 'Matches the sharpness of your files.', 'Je beelden zijn vooral staand; op een liggend scherm komen er balken.': 'Your files are mostly upright; a wide screen shows bars.', 'Je beelden zijn vooral liggend; op een staand scherm komen er balken.': 'Your files are mostly wide; an upright screen shows bars.',
   'Bestanden': 'Files', 'alles in één video': 'all in one video', "losse video's": 'separate videos', 'Titel': 'Title', 'Muziek': 'Music', 'Per foto': 'Per photo', 'Belasting': 'Load',
-  'Opnieuw beginnen? De lijst, titel en muziek worden gewist. Gemaakte video’s en je eigen originelen blijven staan.': 'Start again? The list, title and music are cleared. Made videos and your own originals stay.', 'Overslaan': 'Skip', 'Maak het levendig': 'Make it lively', 'Foto’s bewegen langzaam mee.': 'Photos move slowly.', 'Vloeiend': 'Smooth', 'Via zwart': 'Through black', 'Als een regisseur: beelden vloeien in elkaar over. Zit er meer dan zes uur tussen, dan eerst even naar zwart.': 'Like a director: pictures flow into each other. More than six hours apart, and it goes to black first.', 'Eigen foto achter de titel': 'Own photo behind the title', 'Foto weghalen': 'Remove photo', 'Muziek uit de app…': 'Music from the app…', 'Muziek uit de app': 'Music from the app', 'Muziek aanpassen': 'Adjust the music', 'Muziek zacht beginnen': 'Fade the music in', 'Muziek zacht eindigen': 'Fade the music out', 'Herhalen als het nummer korter is': 'Repeat a song that is too short', 'Zet op datum': 'Put in date order', 'Op volgorde van opname.': 'In the order they were taken.', 'niet op datum': 'not by date', 'plek geschat': 'estimated', 'Staat niet op volgorde van opnamedatum.': 'Not in the order it was taken.', 'Geschat: alleen de dag is bekend, uit de bestandsnaam.': 'Estimate: only the day is known, from the file name.', 'Geschat: geen opnamedatum, geplaatst bij het dichtstbijzijnde cameranummer.': 'Estimate: no recording date, placed next to the nearest camera number.', 'Geschat: geen opnamedatum gevonden, dus geplaatst op de datum van het bestand.': 'Estimate: no recording date found, placed by the date of the file.', 'Alles overslaan': 'Skip all', 'Stoppen': 'Stop', 'Meldingen': 'Messages',
+  'Opnieuw beginnen? De lijst, titel en muziek worden gewist. Gemaakte video’s en je eigen originelen blijven staan.': 'Start again? The list, title and music are cleared. Made videos and your own originals stay.', 'Overslaan': 'Skip', 'Maak het levendig': 'Make it lively', 'Foto’s bewegen langzaam mee.': 'Photos move slowly.', 'Vloeiend': 'Smooth', 'Via zwart': 'Through black', 'Als een regisseur: beelden vloeien in elkaar over. Zit er meer dan zes uur tussen, dan eerst even naar zwart.': 'Like a director: pictures flow into each other. More than six hours apart, and it goes to black first.', 'Eigen foto achter de titel': 'Own photo behind the title', 'Foto weghalen': 'Remove photo', 'Stijl': 'Style', 'Origineel': 'Original', 'Levendig': 'Vivid', 'Warm': 'Warm', 'Koel': 'Cool', 'Zwart-wit': 'Mono', 'Nostalgie': 'Nostalgia', 'Muziek uit de app…': 'Music from the app…', 'Muziek uit de app': 'Music from the app', 'Muziek aanpassen': 'Adjust the music', 'Muziek zacht beginnen': 'Fade the music in', 'Muziek zacht eindigen': 'Fade the music out', 'Herhalen als het nummer korter is': 'Repeat a song that is too short', 'Zet op datum': 'Put in date order', 'Op volgorde van opname.': 'In the order they were taken.', 'niet op datum': 'not by date', 'plek geschat': 'estimated', 'Staat niet op volgorde van opnamedatum.': 'Not in the order it was taken.', 'Geschat: alleen de dag is bekend, uit de bestandsnaam.': 'Estimate: only the day is known, from the file name.', 'Geschat: geen opnamedatum, geplaatst bij het dichtstbijzijnde cameranummer.': 'Estimate: no recording date, placed next to the nearest camera number.', 'Geschat: geen opnamedatum gevonden, dus geplaatst op de datum van het bestand.': 'Estimate: no recording date found, placed by the date of the file.', 'Alles overslaan': 'Skip all', 'Stoppen': 'Stop', 'Meldingen': 'Messages',
   'Downloaden': 'Download', 'Download': 'Download',
   'Eerder in de video': 'Earlier in the video', 'Later in de video': 'Later in the video', 'Verwijderen': 'Remove', 'Afspelen': 'Play',
   'Deze gemaakte video verwijderen?': 'Delete this video?',
@@ -695,10 +702,58 @@ function devices() {
   const transition = $('director').checked ? 'smooth' : $('fade').checked ? 'black' : 'none';
   for (const b of $('transition').children) b.setAttribute('aria-pressed', b.dataset.value === transition);
   $('smoothhint').hidden = transition !== 'smooth';
+  showStyles();
   for (const seg of document.querySelectorAll('.seg[data-for]')) {
     const on = $(seg.dataset.for).checked;
     for (const b of seg.children) b.setAttribute('aria-pressed', (b.dataset.value === '1') === on);
   }
+}
+// The same mixes of red, green and blue as the server makes the video with.
+const STYLES = {
+  original: ['Origineel', null],
+  vivid: ['Levendig', [1.245, -.205, -.04, -.105, 1.145, -.04, -.105, -.205, 1.31]],
+  warm: ['Warm', [1.1, 0, 0, 0, 1.02, 0, 0, 0, .86]],
+  cool: ['Koel', [.9, 0, 0, 0, 1, 0, 0, 0, 1.13]],
+  mono: ['Zwart-wit', [.299, .587, .114, .299, .587, .114, .299, .587, .114]],
+  nostalgia: ['Nostalgie', [.39, .75, .18, .34, .68, .16, .27, .53, .13]]
+};
+let styled = '';
+function showStyles() {
+  const chosen = STYLES[$('style').value] ? $('style').value : 'original';
+  $('stylename').textContent = T(STYLES[chosen][0]);
+  const first = order[0] || '';
+  if (styled !== first + lang) {
+    styled = first + lang;
+    const picture = new Image();
+    const paint = () => $('styles').replaceChildren(...Object.entries(STYLES).map(([key, [name, mix]]) => {
+      const button = document.createElement('button'), canvas = document.createElement('canvas');
+      button.type = 'button'; button.dataset.style = key; button.setAttribute('role', 'radio');
+      button.title = T(name); button.setAttribute('aria-label', T(name));
+      button.setAttribute('aria-checked', key === $('style').value);
+      button.onclick = () => { $('style').value = key; remember(); draw(); };
+      canvas.width = canvas.height = 96;
+      const g = canvas.getContext('2d', { willReadFrequently: true });
+      // Without a picture yet: a sample colour in that style.
+      g.fillStyle = '#5a96d2'; g.fillRect(0, 0, 96, 96);
+      if (picture.naturalWidth) {
+        const side = Math.min(picture.naturalWidth, picture.naturalHeight);
+        g.drawImage(picture, (picture.naturalWidth - side) / 2, (picture.naturalHeight - side) / 2, side, side, 0, 0, 96, 96);
+      }
+      if (mix) {
+        const data = g.getImageData(0, 0, 96, 96), p = data.data;
+        for (let i = 0; i < p.length; i += 4) {
+          const [r, gr, b] = [p[i], p[i + 1], p[i + 2]];
+          for (let c = 0; c < 3; c++) p[i + c] = mix[c * 3] * r + mix[c * 3 + 1] * gr + mix[c * 3 + 2] * b;
+        }
+        g.putImageData(data, 0, 0);
+      }
+      button.append(canvas); return button;
+    }));
+    picture.onload = picture.onerror = paint;
+    paint();
+    if (first) picture.src = '/api/thumb?id=' + encodeURIComponent(first);
+  }
+  for (const button of $('styles').children) button.setAttribute('aria-checked', button.dataset.style === chosen);
 }
 function preset(d) {
   $('device').value = d;
@@ -847,6 +902,7 @@ function summary() {
     [T('Formaat'), chosenText('format')],
     [T('Kwaliteit'), chosenText('quality')],
     [T('Beeld'), T($('fill').checked ? 'Vullen' : 'Alles zien')],
+    [T('Stijl'), T((STYLES[$('style').value] || STYLES.original)[0])],
     [T('Overgang'), T($('director').checked ? 'Vloeiend' : $('fade').checked ? 'Via zwart' : 'Geen')]
   ];
   if (state.files.some(f => f.photo)) rows.push([T('Per foto'), $('seconds').value + ' sec']);
@@ -878,7 +934,7 @@ $('new').onclick = async () => {
   preset(0);
   for (const [id, v] of Object.entries({ title: '', music_volume: '40', video_volume: '100' })) $(id).value = v;
   for (const id of ['music_fade_in','music_fade_out','music_repeat']) $(id).checked = true;
-  $('combine').checked = true; $('title_on_picture').checked = false; $('lively').checked = false; $('fade').checked = false; $('director').checked = true;
+  $('combine').checked = true; $('title_on_picture').checked = false; $('lively').checked = false; $('fade').checked = false; $('director').checked = true; $('style').value = 'original';
   order = []; own = false; $('player').hidden = true; $('player').removeAttribute('src');
   remember(); await act('/api/new'); draw(true);
   scrollTo(0, 0);

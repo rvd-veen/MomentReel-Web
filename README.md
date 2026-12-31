@@ -10,7 +10,7 @@ MomentReel in de browser: zet video's, foto's en muziek samen op je eigen server
 
 ### Muziek
 
-Er zitten 10 muziekjes bij, door de app zelf gemaakt en vrij te gebruiken in je video's. Eigen muziek kan ook. Overgangen zijn vloeiend, zoals een regisseur ze maakt (of via zwart, of uit). Met **Maak het levendig** bewegen foto's langzaam. Achter de titel kan een eigen foto. De muziek begint en eindigt zacht en herhaalt als hij korter is dan de video (alles aan te passen). Een balk toont welk bestand op welk stuk van de muziek valt.
+Er zitten 10 muziekjes bij, door de app zelf gemaakt en vrij te gebruiken in je video's. Eigen muziek kan ook. Overgangen zijn vloeiend, zoals een regisseur ze maakt (of via zwart, of uit). Met **Maak het levendig** bewegen foto's langzaam. Achter de titel kan een eigen foto, en je kiest een stijl voor de hele video (Origineel, Levendig, Warm, Koel, Zwart-wit of Nostalgie). De muziek begint en eindigt zacht en herhaalt als hij korter is dan de video (alles aan te passen). Een balk toont welk bestand op welk stuk van de muziek valt.
 
 ### Slimme volgorde
 
@@ -131,7 +131,7 @@ MomentReel in the browser: put videos, photos and music together on your own ser
 
 ### Music
 
-Ten pieces come with the app, synthesised by the app itself and free to use in your videos. Your own music works too. Transitions are smooth, the way a director makes them (or through black, or off). **Make it lively** moves photos slowly. The title can have a photo of your own behind it. Music fades in and out and repeats when it is shorter than the video (all adjustable). A bar shows which file falls on which part of the music.
+Ten pieces come with the app, synthesised by the app itself and free to use in your videos. Your own music works too. Transitions are smooth, the way a director makes them (or through black, or off). **Make it lively** moves photos slowly. The title can have a photo of your own behind it, and you pick a style for the whole video (Original, Vivid, Warm, Cool, Mono or Nostalgia). Music fades in and out and repeats when it is shorter than the video (all adjustable). A bar shows which file falls on which part of the music.
 
 ### Smart order
 

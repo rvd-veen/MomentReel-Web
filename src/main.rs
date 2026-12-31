@@ -782,6 +782,7 @@ fn make(app: &Arc<App>, wanted: &Value) -> Reply {
         edits: ids.iter().map(|id| edit_of(&wanted["edits"][*id])).collect(),
         fade: flag("fade") || director,
         blend: if director && combine { dissolves(app, &ids) } else { Vec::new() },
+        style: convert::Style::from_key(wanted["style"].as_str().unwrap_or("")),
         motion: flag("lively"),
         title: (combine && !title.is_empty()).then(|| convert::Title { text: title, on_picture: flag("title_on_picture"), picture: title_picture(app) }),
         limit: None,
