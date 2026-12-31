@@ -5,7 +5,9 @@ use momentreel_web::convert::{self, Answer, Event, Job, Output, Quality, Tools};
 use momentreel_web::i18n::{Lang, Msg};
 use momentreel_web::photo;
 use serde_json::{json, Value};
+use std::collections::hash_map::DefaultHasher;
 use std::fs::{self, File};
+use std::hash::{Hash, Hasher};
 use std::io::{self, Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -68,7 +70,8 @@ type Reply = Result<(), Fail>;
 fn main() {
     let data = PathBuf::from(std::env::var("DATA_DIR").unwrap_or_else(|_| "/data".into()));
     let _ = fs::remove_dir_all(data.join("temp"));
-    for folder in ["uploads", "music", "results", "temp"] {
+    let _ = fs::remove_dir_all(data.join("previews"));
+    for folder in ["uploads", "music", "results", "temp", "previews"] {
         if let Err(e) = fs::create_dir_all(data.join(folder)) {
             eprintln!("Cannot make {folder} in {}: {e}", data.display());
             std::process::exit(1);
@@ -212,11 +215,12 @@ fn handle(app: &Arc<App>, mut request: Request) {
             let body = state(app, lang).to_string();
             text(request, 200, "application/json", body);
         }
-        (Method::Get, "/api/browse") => match browse(app, &query(&url, "dir"), query(&url, "kind") == "music") {
+        (Method::Get, "/api/browse") => match browse(app, &query(&url, "dir"), query(&url, "kind") == "music", &query(&url, "q")) {
             Ok(body) => text(request, 200, "application/json", body.to_string()),
             Err((code, nl, en)) => text(request, code, "application/json", json!({ "error": pick(lang, &nl, &en) }).to_string()),
         },
         (Method::Get, "/api/thumb") => thumb(app, request, &query(&url, "id")),
+        (Method::Get, "/api/preview") => preview(app, request, &query(&url, "path")),
         (Method::Get, "/api/download") => download(app, request, &query(&url, "name"), query(&url, "inline") == "1"),
         (Method::Post, _) => {
             // Other websites cannot send this header without permission, which is never given.
@@ -380,33 +384,78 @@ fn in_media(app: &App, relative: &str) -> Option<PathBuf> {
     inside(&app.media, relative)
 }
 
-/// The folders and usable files in one folder of the media folder.
-fn browse(app: &App, dir: &str, music: bool) -> Result<Value, Fail> {
-    let gone = || wrong("Deze map is er niet.", "This folder does not exist.");
-    let folder = in_media(app, dir).filter(|p| p.is_dir()).ok_or_else(gone)?;
-    let mut folders: Vec<String> = Vec::new();
-    let mut files: Vec<(String, u64)> = Vec::new();
-    for entry in fs::read_dir(folder).map_err(broken)?.flatten() {
-        let Ok(name) = entry.file_name().into_string() else { continue };
-        // Hidden files and the folders that NAS systems keep for themselves.
-        if name.starts_with(['.', '@', '#']) {
-            continue;
-        }
-        let relative = if dir.is_empty() { name.clone() } else { format!("{dir}/{name}") };
-        let Some(real) = in_media(app, &relative) else { continue };
-        let Ok(meta) = real.metadata() else { continue };
-        if meta.is_dir() {
-            folders.push(name);
-        } else if if music { is_music(&real) } else { convert::is_video(&real) || convert::is_photo(&real) } {
-            files.push((name, meta.len()));
+/// Most files in one answer, and most entries looked at while searching.
+const MOST_FILES: usize = 5000;
+const MOST_SEEN: usize = 100_000;
+
+struct Found {
+    folders: Vec<String>,
+    /// Name, size and time of last change in seconds.
+    files: Vec<(String, u64, u64)>,
+    more: bool,
+}
+
+/// The folders and usable files of a folder. With search words, the files of that folder and
+/// everything below it whose path has all the words.
+fn look(root: &Path, dir: &str, music: bool, search: &str) -> Option<Found> {
+    let root = root.canonicalize().ok()?;
+    let start = inside(&root, dir).filter(|p| p.is_dir())?;
+    let words: Vec<String> = search.split_whitespace().map(str::to_lowercase).collect();
+    let mut found = Found { folders: Vec::new(), files: Vec::new(), more: false };
+    let mut todo = vec![(start, String::new(), 0)];
+    let mut seen = 0;
+    while let Some((folder, prefix, depth)) = todo.pop() {
+        for entry in fs::read_dir(folder).into_iter().flatten().flatten() {
+            seen += 1;
+            if seen > MOST_SEEN || found.files.len() >= MOST_FILES {
+                found.more = true;
+                todo.clear();
+                break;
+            }
+            let Ok(name) = entry.file_name().into_string() else { continue };
+            // Hidden files and the folders that NAS systems keep for themselves.
+            if name.starts_with(['.', '@', '#']) {
+                continue;
+            }
+            // Only a link can lead outside the media folder.
+            let link = entry.file_type().is_ok_and(|t| t.is_symlink());
+            let real = if link { entry.path().canonicalize().ok().filter(|p| p.starts_with(&root)) } else { Some(entry.path()) };
+            let Some(real) = real else { continue };
+            let Ok(meta) = real.metadata() else { continue };
+            let shown = format!("{prefix}{name}");
+            if meta.is_dir() {
+                if words.is_empty() {
+                    found.folders.push(shown);
+                } else if depth < 12 {
+                    todo.push((real, format!("{shown}/"), depth + 1));
+                }
+            } else if (if music { is_music(&real) } else { convert::is_video(&real) || convert::is_photo(&real) })
+                && words.iter().all(|w| shown.to_lowercase().contains(w))
+            {
+                let time = meta.modified().ok().and_then(|t| t.duration_since(UNIX_EPOCH).ok()).map_or(0, |d| d.as_secs());
+                found.files.push((shown, meta.len(), time));
+            }
         }
     }
-    folders.sort_by_key(|n| n.to_lowercase());
-    files.sort_by_key(|f| f.0.to_lowercase());
-    let more = files.len() > 1000;
-    files.truncate(1000);
-    Ok(json!({ "folders": folders, "more": more,
-               "files": files.into_iter().map(|(name, size)| json!({ "name": name, "size": size })).collect::<Vec<_>>() }))
+    found.folders.sort_by_key(|n| n.to_lowercase());
+    found.files.sort_by_key(|f| f.0.to_lowercase());
+    Some(found)
+}
+
+fn browse(app: &App, dir: &str, music: bool, search: &str) -> Result<Value, Fail> {
+    let found = look(&app.media, dir, music, search).ok_or_else(|| wrong("Deze map is er niet.", "This folder does not exist."))?;
+    Ok(json!({ "folders": found.folders, "more": found.more,
+               "files": found.files.into_iter().map(|(name, size, time)| json!({ "name": name, "size": size, "time": time })).collect::<Vec<_>>() }))
+}
+
+/// A small picture of a file in the media folder, kept until the next start.
+fn preview(app: &App, request: Request, relative: &str) {
+    let Some(source) = in_media(app, relative).filter(|p| p.is_file() && (convert::is_video(p) || convert::is_photo(p))) else {
+        return text(request, 404, "text/plain", String::new());
+    };
+    let mut hasher = DefaultHasher::new();
+    (&source, source.metadata().and_then(|m| m.modified()).ok()).hash(&mut hasher);
+    picture_of(app, request, &source, &app.data.join("previews").join(format!("{:016x}.jpg", hasher.finish())));
 }
 
 /// Puts a file of the media folder in the list: as a link, so nothing is copied.
@@ -601,17 +650,20 @@ fn outcome(lang: Lang, ok: usize, failed: usize, cancelled: bool) -> String {
 
 fn thumb(app: &App, request: Request, id: &str) {
     let Some(source) = upload(app, id) else { return text(request, 404, "text/plain", String::new()) };
-    let target = source.with_file_name(".thumb.jpg");
+    picture_of(app, request, &source, &source.with_file_name(".thumb.jpg"));
+}
+
+fn picture_of(app: &App, request: Request, source: &Path, target: &Path) {
     if !target.exists() {
         let partial = app.data.join("temp").join(format!("{}.jpg", convert::random_id()));
-        let made = Command::new(&app.tools.ffmpeg).args(["-hide_banner", "-loglevel", "error", "-y", "-i"]).arg(&source)
+        let made = Command::new(&app.tools.ffmpeg).args(["-hide_banner", "-loglevel", "error", "-y", "-i"]).arg(source)
             .args(["-frames:v", "1", "-vf", "scale=160:160:force_original_aspect_ratio=increase,crop=160:160"]).arg(&partial).status();
         if made.is_ok_and(|s| s.success()) {
-            let _ = fs::rename(&partial, &target);
+            let _ = fs::rename(&partial, target);
         }
         let _ = fs::remove_file(&partial);
     }
-    match File::open(&target) {
+    match File::open(target) {
         Ok(file) => {
             let _ = request.respond(Response::from_file(file).with_header(header("Content-Type", "image/jpeg"))
                 .with_header(header("Cache-Control", "max-age=86400")));
@@ -692,6 +744,21 @@ mod tests {
             assert_eq!(inside(&root, bad), None, "{bad}");
         }
         fs::remove_dir_all(base).unwrap();
+    }
+
+    #[test]
+    fn searching_looks_in_every_folder_below() {
+        let root = std::env::temp_dir().join(format!("momentreel-{}", convert::random_id()));
+        fs::create_dir_all(root.join("2026/Summer")).unwrap();
+        for name in ["a.mp4", "2026/Summer/Beach.JPG", "2026/Summer/notes.txt"] {
+            fs::write(root.join(name), "x").unwrap();
+        }
+        let here = look(&root, "", false, "").unwrap();
+        assert_eq!((here.folders, here.files.len()), (vec!["2026".to_string()], 1));
+        let found = look(&root, "", false, "summer beach").unwrap();
+        assert_eq!(found.files.iter().map(|f| f.0.as_str()).collect::<Vec<_>>(), ["2026/Summer/Beach.JPG"]);
+        assert!(look(&root, "..", false, "").is_none());
+        fs::remove_dir_all(root).unwrap();
     }
 
     #[test]

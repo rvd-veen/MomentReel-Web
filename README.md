@@ -61,7 +61,7 @@ Voeg in de stack onder `volumes` je map toe, met `:ro` (alleen lezen) erachter:
       - /pad/naar/muziek:/media/muziek:ro
 ```
 
-Elke map onder `/media` verschijnt in de kiezer. Zonder gekoppelde map zijn de knoppen *Kiezen van de server* en *Muziek van de server* niet zichtbaar. Iedereen die de pagina kan openen, kan uit deze mappen kiezen: stel dus een wachtwoord in als dat niet mag.
+Elke map onder `/media` verschijnt in de kiezer. Ook grote mappen blijven handig: zoek op naam (ook in submappen), sorteer op naam of datum, bekijk voorbeeldplaatjes en kies alles wat gevonden is in één keer. Je keuze blijft staan als je naar een andere map gaat. Zonder gekoppelde map zijn de knoppen *Kiezen van de server* en *Muziek van de server* niet zichtbaar. Iedereen die de pagina kan openen, kan uit deze mappen kiezen: stel dus een wachtwoord in als dat niet mag.
 
 <p align="center"><img src="docs/server.png" width="300" alt="Kiezen van de server"></p>
 
@@ -165,7 +165,7 @@ Add your folder under `volumes` in the stack, followed by `:ro` (read only):
       - /path/to/music:/media/music:ro
 ```
 
-Every folder under `/media` shows up in the picker. Without a mounted folder the buttons *Choose from the server* and *Music from the server* are hidden. Anyone who can open the page can pick from these folders, so set a password if that is not wanted.
+Every folder under `/media` shows up in the picker. Large folders stay easy: search by name (also in subfolders), sort by name or date, see previews and select everything that was found at once. Your selection stays when you move to another folder. Without a mounted folder the buttons *Choose from the server* and *Music from the server* are hidden. Anyone who can open the page can pick from these folders, so set a password if that is not wanted.
 
 <p align="center"><img src="docs/en-server.png" width="300" alt="Choose from the server"></p>
 

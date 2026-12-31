@@ -19,7 +19,7 @@
   header p { margin:0; }
   h2 { font-size:16px; margin:0 0 10px; }
   section { background:var(--card); border-radius:14px; padding:14px; margin-bottom:12px; }
-  button, .button, select, input[type=text], input[type=number] { font:inherit; color:var(--text); background:var(--card); border:1px solid var(--line); border-radius:10px; padding:9px 12px; }
+  button, .button, select, input[type=text], input[type=number], input[type=search] { font:inherit; color:var(--text); background:var(--card); border:1px solid var(--line); border-radius:10px; padding:9px 12px; }
   button, .button { cursor:pointer; text-decoration:none; display:inline-flex; align-items:center; justify-content:center; min-height:44px; min-width:44px; }
   button:focus-visible, .button:focus-within, input:focus-visible, select:focus-visible { outline:3px solid var(--accent); outline-offset:2px; }
   button:disabled { opacity:.4; cursor:default; }
@@ -42,10 +42,17 @@
   progress { width:100%; height:12px; }
   video { width:100%; max-height:60vh; margin-top:10px; border-radius:10px; background:#000; }
   .error { color:#d93025; }
-  dialog { width:min(600px, calc(100% - 16px)); max-height:90vh; padding:14px; border:1px solid var(--line); border-radius:14px; background:var(--card); color:var(--text); }
+  dialog[open] { display:flex; flex-direction:column; gap:8px; }
+  dialog { width:min(600px, calc(100% - 16px)); height:min(800px, 92vh); max-height:92vh; padding:14px; border:1px solid var(--line); border-radius:14px; background:var(--card); color:var(--text); }
   dialog::backdrop { background:rgba(0,0,0,.5); }
   #entries label, #entries .open { display:flex; flex:1; align-items:center; gap:10px; min-height:44px; min-width:0; overflow-wrap:anywhere; text-align:left; justify-content:flex-start; }
-  .foot { position:sticky; bottom:-14px; background:var(--card); padding:10px 0; flex-wrap:nowrap; }
+  #browser h2 { margin:0; }
+  #search { width:100%; flex:none; }
+  #scroll { flex:1; min-height:120px; overflow-y:auto; }
+  #entries { margin:0; }
+  #showmore { width:100%; }
+  .foot { flex-wrap:nowrap; }
+  #files { max-height:65vh; overflow-y:auto; }
   .foot #cancel { flex:none; }
   [hidden] { display:none !important; }
 </style>
@@ -134,10 +141,20 @@
   </section>
   <dialog id="browser" aria-labelledby="browsertitle">
     <h2 id="browsertitle"></h2>
-    <div class="row"><button id="up">Map omhoog</button><button id="all">Alles kiezen</button><span id="where" class="soft"></span></div>
-    <ul id="entries"></ul>
-    <p id="nothing" class="soft" hidden>Hier staat niets dat je kunt gebruiken.</p>
-    <p id="more" class="soft" hidden>Alleen de eerste 1000 bestanden staan hier.</p>
+    <div class="row"><button id="up">Map omhoog</button><span id="where" class="soft"></span></div>
+    <input id="search" type="search" placeholder="Zoeken, ook in submappen" aria-label="Zoeken, ook in submappen">
+    <div class="row">
+      <select id="order" aria-label="Sorteren"><option value="name">Op naam</option><option value="new">Nieuwste eerst</option><option value="old">Oudste eerst</option></select>
+      <button id="all">Alles kiezen</button>
+      <button id="none">Keuze wissen</button>
+    </div>
+    <div id="found" class="soft" role="status"></div>
+    <div id="scroll">
+      <ul id="entries"></ul>
+      <button id="showmore" hidden>Meer tonen</button>
+      <p id="nothing" class="soft" hidden>Hier staat niets dat je kunt gebruiken.</p>
+      <p id="more" class="soft" hidden>Er is meer dan hier getoond wordt. Zoek om het te vinden.</p>
+    </div>
     <div class="row foot"><button id="cancel">Annuleren</button><button id="choose" class="main">Toevoegen</button></div>
   </dialog>
 </main>
@@ -172,7 +189,8 @@ const EN = {
   'Geen verbinding met de server.': 'No connection to the server.',
   'Kiezen van de server': 'Choose from the server', 'Muziek van de server': 'Music from the server', 'Map omhoog': 'Up one folder',
   'Alles kiezen': 'Select all', 'Annuleren': 'Cancel', 'Toevoegen': 'Add', 'Hier staat niets dat je kunt gebruiken.': 'There is nothing here that you can use.',
-  'Alleen de eerste 1000 bestanden staan hier.': 'Only the first 1000 files are shown.', "Video's en foto's op de server": 'Videos and photos on the server',
+  'Er is meer dan hier getoond wordt. Zoek om het te vinden.': 'There is more than is shown here. Search to find it.',
+  'Zoeken, ook in submappen': 'Search, also in subfolders', 'Keuze wissen': 'Clear selection', 'Meer tonen': 'Show more', 'Zoeken…': 'Searching…', "Video's en foto's op de server": 'Videos and photos on the server',
   'Muziek op de server': 'Music on the server', 'op de server': 'on the server',
   'Lijst legen? Geüploade kopieën worden van de server verwijderd. Bestanden in je eigen mappen blijven staan.': 'Clear the list? Uploaded copies are removed from the server. Files in your own folders stay.'
 };
@@ -389,59 +407,93 @@ $('lang').onchange = () => {
   $('error').textContent = '';
   translate(); refresh().then(() => draw(true));
 };
-// Picking files that are already on the server.
-let folder = '', music = false, chosen = new Set();
+// Picking files that are already on the server. The choice stays while you move around.
+const PAGE_SIZE = 100;
+let folder = '', music = false, listing = { folders: [], files: [] }, limit = PAGE_SIZE, asked = 0, typing;
+const chosen = new Set();
 const join = name => folder ? folder + '/' + name : name;
 function count() {
   $('choose').textContent = T('Toevoegen') + (chosen.size ? ' (' + chosen.size + ')' : '');
   $('choose').disabled = !chosen.size;
+  $('none').hidden = !chosen.size;
+}
+function sorted() {
+  const by = $('order').value;
+  return [...listing.files].sort((a, b) => by === 'name' ? a.name.localeCompare(b.name, lang, { numeric: true }) : (by === 'old' ? 1 : -1) * (a.time - b.time));
+}
+function entry(f) {
+  const path = join(f.name);
+  const box = document.createElement('input');
+  box.type = music ? 'radio' : 'checkbox'; box.name = 'entry'; box.checked = chosen.has(path);
+  box.onchange = () => {
+    if (music) chosen.clear();
+    if (box.checked) chosen.add(path); else chosen.delete(path);
+    count();
+  };
+  const label = document.createElement('label');
+  label.append(box);
+  if (!music) {
+    const img = document.createElement('img');
+    img.alt = ''; img.loading = 'lazy'; img.src = '/api/preview?path=' + encodeURIComponent(path);
+    label.append(img);
+  }
+  const date = new Date(f.time * 1000).toLocaleDateString(lang === 'en' ? 'en-GB' : 'nl-NL');
+  const text = named(f.name, date + ' · ' + size(f.size));
+  text.style.flex = '1';
+  label.append(text);
+  return row(label);
+}
+function list() {
+  const files = sorted(), searching = $('search').value.trim();
+  $('entries').replaceChildren(...listing.folders.map(name => {
+    const b = button('📁 ' + name, name, () => { $('search').value = ''; open(join(name)); });
+    b.className = 'open';
+    return row(b);
+  }), ...files.slice(0, limit).map(entry));
+  $('found').textContent = lang === 'en' ? `${files.length} ${files.length === 1 ? 'file' : 'files'}${searching ? ' found' : ''}`
+    : `${files.length} ${files.length === 1 ? 'bestand' : 'bestanden'}${searching ? ' gevonden' : ''}`;
+  $('showmore').hidden = files.length <= limit;
+  $('all').hidden = music || !files.length;
+  $('nothing').hidden = !!(listing.folders.length || files.length);
+  $('more').hidden = !listing.more;
 }
 async function open(dir) {
-  let listing;
+  const turn = ++asked, search = $('search').value.trim();
+  $('found').textContent = T('Zoeken…');
+  let answer;
   try {
-    const reply = await fetch(api('/api/browse?kind=' + (music ? 'music' : 'media') + '&dir=' + encodeURIComponent(dir)));
-    listing = await reply.json();
-    if (!reply.ok) throw new Error(listing.error);
+    const reply = await fetch(api('/api/browse?kind=' + (music ? 'music' : 'media') + '&dir=' + encodeURIComponent(dir) + '&q=' + encodeURIComponent(search)));
+    answer = await reply.json();
+    if (!reply.ok) throw new Error(answer.error);
   } catch (e) {
     $('browser').close(); $('error').textContent = e.message; return;
   }
-  folder = dir; chosen.clear(); count();
+  if (turn !== asked) return; // a later search has been asked for
+  folder = dir; listing = answer; limit = PAGE_SIZE;
   $('where').textContent = '/' + dir;
   $('up').disabled = !dir;
-  $('all').hidden = music || !listing.files.length;
-  $('nothing').hidden = !!(listing.folders.length || listing.files.length);
-  $('more').hidden = !listing.more;
-  $('entries').replaceChildren(...listing.folders.map(name => {
-    const b = button('📁 ' + name, name, () => open(join(name)));
-    b.className = 'open';
-    return row(b);
-  }), ...listing.files.map(f => {
-    const box = document.createElement('input');
-    box.type = music ? 'radio' : 'checkbox'; box.name = 'entry';
-    box.onchange = () => {
-      if (music) chosen.clear();
-      if (box.checked) chosen.add(join(f.name)); else chosen.delete(join(f.name));
-      count();
-    };
-    const label = document.createElement('label');
-    label.append(box, named(f.name, size(f.size)));
-    label.lastChild.style.flex = '1';
-    return row(label);
-  }));
+  $('scroll').scrollTop = 0;
+  list(); count();
 }
 function browse(forMusic) {
-  music = forMusic; $('error').textContent = '';
+  music = forMusic; chosen.clear(); $('error').textContent = ''; $('search').value = '';
+  listing = { folders: [], files: [] }; list(); count();
   $('browsertitle').textContent = T(music ? 'Muziek op de server' : "Video's en foto's op de server");
   $('browser').showModal();
   open('');
 }
 $('pick').onclick = () => browse(false);
 $('pickmusic').onclick = () => browse(true);
-$('up').onclick = () => open(folder.split('/').slice(0, -1).join('/'));
-$('all').onclick = () => { for (const box of $('entries').querySelectorAll('input:not(:checked)')) box.click(); };
+$('up').onclick = () => { $('search').value = ''; open(folder.split('/').slice(0, -1).join('/')); };
+$('search').oninput = () => { clearTimeout(typing); typing = setTimeout(() => open(folder), 350); };
+$('order').onchange = () => { limit = PAGE_SIZE; list(); };
+$('showmore').onclick = () => { limit += PAGE_SIZE; list(); };
+// Everything that was found, also what is further down than what is shown.
+$('all').onclick = () => { for (const f of listing.files) chosen.add(join(f.name)); list(); count(); };
+$('none').onclick = () => { chosen.clear(); list(); count(); };
 $('cancel').onclick = () => $('browser').close();
 $('choose').onclick = async () => {
-  const paths = [...chosen], problems = [];
+  const paths = [...chosen].sort((a, b) => a.localeCompare(b, lang, { numeric: true })), problems = [];
   $('browser').close();
   uploading = true; draw();
   for (const [i, path] of paths.entries()) {
