@@ -11,7 +11,7 @@ jobs:
       - name: Unit tests
         run: cargo test --release --locked
       - name: Build the image
-        run: docker build -t momentreel-web:test .
+        run: docker build --label "org.opencontainers.image.source=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" -t momentreel-web:test .
       - name: Start it and make a video
         run: |
           docker run -d --name mr -p 8080:8080 momentreel-web:test
