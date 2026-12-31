@@ -8,6 +8,10 @@
 
 MomentReel in de browser: zet video's, foto's en muziek samen op je eigen server en download het resultaat. Proefversie 0.1.0.
 
+### Slimme volgorde
+
+Je hoeft niets te sorteren. MomentReel kijkt eerst naar de opnamedatum van de camera, dan naar datum en tijd in de bestandsnaam, dan naar het cameranummer (`DSC_0041` hoort vlak voor `DSC_0042`) en als laatste naar de datum van het bestand. Een **?** betekent dat de plek geschat is, een **!** dat jij het bestand buiten de datumvolgorde hebt gezet. **Zet op datum** zet alles terug.
+
 ### Zo werkt het
 
 De pagina werkt op een telefoon en op een computer, in het Nederlands of Engels. Kies rechtsboven **NL** of **EN**. De eerste keer volgt de pagina de taal van je browser; je keuze wordt op dat apparaat onthouden.
@@ -120,6 +124,10 @@ De conversiecode is een kopie van die van MomentReel, dus een verbetering daar m
 ## English
 
 MomentReel in the browser: put videos, photos and music together on your own server, and download the result. Trial version 0.1.0.
+
+### Smart order
+
+Nothing to sort by hand. MomentReel looks at the camera's recording date first, then date and time in the file name, then the camera number (`DSC_0041` goes right before `DSC_0042`) and last the date of the file. A **?** means the place is an estimate, a **!** that you moved the file out of date order. **Put in date order** puts everything back.
 
 ### How it works
 

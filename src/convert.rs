@@ -394,6 +394,51 @@ fn taken(path: &Path) -> Option<SystemTime> {
     Some(local.and_local_timezone(chrono::Local).earliest()?.into())
 }
 
+/// Finds "20261228_190800", "2026-12-28 19.08.00", "IMG-20261228-WA0001" and the like.
+/// The second value tells whether the time of day was in the name too; without it noon is used.
+pub fn date_from_name(name: &str) -> Option<(chrono::NaiveDateTime, bool)> {
+    let runs: Vec<&str> = name.split(|c: char| !c.is_ascii_digit()).filter(|r| !r.is_empty()).collect();
+    let number = |text: &str| text.parse::<u32>().ok();
+    let day = |y: &str, m: &str, d: &str| {
+        let year = number(y).filter(|y| (1995..2100).contains(y))?;
+        chrono::NaiveDate::from_ymd_opt(year as i32, number(m)?, number(d)?)
+    };
+    let clock = |h: &str, m: &str, s: &str| chrono::NaiveTime::from_hms_opt(number(h)?, number(m)?, number(s)?);
+    // Six digits or more: HHMMSS, sometimes followed by milliseconds.
+    let joined = |t: &str| (t.len() == 6 || t.len() == 9).then(|| clock(&t[..2], &t[2..4], &t[4..6])).flatten();
+    for (i, run) in runs.iter().enumerate() {
+        let (date, rest) = match run.len() {
+            14 => (day(&run[..4], &run[4..6], &run[6..8]), None),
+            8 => (day(&run[..4], &run[4..6], &run[6..]), Some(i + 1)),
+            4 if runs.len() > i + 2 && runs[i + 1].len() == 2 && runs[i + 2].len() == 2 => (day(run, runs[i + 1], runs[i + 2]), Some(i + 3)),
+            _ => continue,
+        };
+        let Some(date) = date else { continue };
+        let time = match rest {
+            None => clock(&run[8..10], &run[10..12], &run[12..]),
+            Some(at) => runs.get(at).and_then(|r| joined(r)).or_else(|| match runs.get(at..at + 3) {
+                Some([h, m, s]) if h.len() == 2 && m.len() == 2 && s.len() == 2 => clock(h, m, s),
+                _ => None,
+            }),
+        };
+        let noon = chrono::NaiveTime::from_hms_opt(12, 0, 0)?;
+        return Some((date.and_time(time.unwrap_or(noon)), time.is_some()));
+    }
+    None
+}
+
+/// "IMG_1234" is ("img_", 1234): the series of a camera and the place in it.
+pub fn numbered(path: &Path) -> Option<(String, i64)> {
+    let stem = path.file_stem()?.to_string_lossy().to_lowercase();
+    let start = stem.trim_end_matches(|c: char| c.is_ascii_digit()).len();
+    let digits = &stem[start..];
+    // Longer numbers are dates or identifiers, not a counter.
+    if !(3..=6).contains(&digits.len()) || start == 0 {
+        return None;
+    }
+    Some((stem[..start].to_string(), digits.parse().ok()?))
+}
+
 pub fn file_name(path: &Path) -> String {
     path.file_name().unwrap_or_default().to_string_lossy().into_owned()
 }
@@ -1321,5 +1366,17 @@ mod advice {
         assert_eq!(recommended(&[(false, 640, 360)]), Some((1280, 720)));
         assert_eq!(recommended(&[(false, 1080, 1920), (false, 1080, 1920), (false, 1920, 1080)]), Some((1080, 1920)));
         assert_eq!(recommended(&[(true, 4032, 3024)]), Some((3840, 2160)));
+    }
+}
+
+#[cfg(test)]
+mod date_names {
+    #[test]
+    fn dates_and_camera_numbers_are_read_from_names() {
+        let read = |name: &str| super::date_from_name(name).map(|(date, time)| (date.format("%Y-%m-%d %H:%M:%S").to_string(), time));
+        assert_eq!(read("PXL_20261228_190805123"), Some(("2026-12-28 19:08:05".into(), true)));
+        assert_eq!(read("IMG-20261228-WA0001"), Some(("2026-12-28 12:00:00".into(), false)));
+        assert_eq!(read("DSC01234"), None);
+        assert_eq!(super::numbered(std::path::Path::new("DSC_0042.jpg")), Some(("dsc_".into(), 42)));
     }
 }

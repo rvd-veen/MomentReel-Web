@@ -26,6 +26,8 @@
   .main { width:100%; background:var(--button); border-color:var(--button); color:#fff; font-weight:600; padding:13px; }
   .row { display:flex; gap:8px; align-items:center; flex-wrap:wrap; }
   .soft { color:var(--soft); font-size:14px; }
+  .warn, .soft.warn { color:#965500; }
+  @media (prefers-color-scheme: dark) { .warn, .soft.warn { color:#ffb84d; } }
   ul { list-style:none; padding:0; margin:8px 0 0; }
   li { display:flex; gap:10px; align-items:center; padding:8px 0; border-top:1px solid var(--line); }
   li img { width:52px; height:52px; border-radius:8px; object-fit:cover; background:var(--line); flex:none; }
@@ -167,6 +169,7 @@
       <button id="clear">Lijst legen</button>
       <span id="total" class="soft"></span>
     </div>
+    <div id="ordernote" class="row" hidden style="margin-top:8px"><span id="ordertext" class="soft"></span><button id="bydate" hidden>Zet op datum</button></div>
     <ul id="files"></ul>
   </section>
 
@@ -295,7 +298,7 @@
 <script>
 const $ = id => document.getElementById(id);
 const settings = ['device','platform','format','quality','combine','fill','fade','seconds','title','title_on_picture','music_volume','video_volume','card','load'];
-let order = [], files = new Map(), state = null, uploading = false, timer, shown = '', wasRunning = false;
+let own = false, order = [], files = new Map(), state = null, uploading = false, timer, shown = '', wasRunning = false;
 
 // The page is written in Dutch; this is the English for each of its texts.
 const EN = {
@@ -328,7 +331,7 @@ const EN = {
   'Vast formaat: 480 × 480': 'Fixed size: 480 × 480', 'Meer pixels kan de bol niet tonen.': 'The ball cannot show more pixels.', 'Aanbevolen': 'Advised', 'Voeg bestanden toe voor een advies.': 'Add files to get advice.',
   'Past bij de scherpte van je bestanden.': 'Matches the sharpness of your files.', 'Je beelden zijn vooral staand; op een liggend scherm komen er balken.': 'Your files are mostly upright; a wide screen shows bars.', 'Je beelden zijn vooral liggend; op een staand scherm komen er balken.': 'Your files are mostly wide; an upright screen shows bars.',
   'Bestanden': 'Files', 'alles in één video': 'all in one video', "losse video's": 'separate videos', 'Titel': 'Title', 'Muziek': 'Music', 'Per foto': 'Per photo', 'Belasting': 'Load',
-  'Opnieuw beginnen? De lijst, titel en muziek worden gewist. Gemaakte video’s en je eigen originelen blijven staan.': 'Start again? The list, title and music are cleared. Made videos and your own originals stay.', 'Overslaan': 'Skip', 'Alles overslaan': 'Skip all', 'Stoppen': 'Stop', 'Meldingen': 'Messages',
+  'Opnieuw beginnen? De lijst, titel en muziek worden gewist. Gemaakte video’s en je eigen originelen blijven staan.': 'Start again? The list, title and music are cleared. Made videos and your own originals stay.', 'Overslaan': 'Skip', 'Zet op datum': 'Put in date order', 'Op volgorde van opname.': 'In the order they were taken.', 'niet op datum': 'not by date', 'plek geschat': 'estimated', 'Staat niet op volgorde van opnamedatum.': 'Not in the order it was taken.', 'Geschat: alleen de dag is bekend, uit de bestandsnaam.': 'Estimate: only the day is known, from the file name.', 'Geschat: geen opnamedatum, geplaatst bij het dichtstbijzijnde cameranummer.': 'Estimate: no recording date, placed next to the nearest camera number.', 'Geschat: geen opnamedatum gevonden, dus geplaatst op de datum van het bestand.': 'Estimate: no recording date found, placed by the date of the file.', 'Alles overslaan': 'Skip all', 'Stoppen': 'Stop', 'Meldingen': 'Messages',
   'Downloaden': 'Download', 'Download': 'Download',
   'Eerder in de video': 'Earlier in the video', 'Later in de video': 'Later in the video', 'Verwijderen': 'Remove', 'Afspelen': 'Play',
   'Deze gemaakte video verwijderen?': 'Delete this video?',
@@ -375,13 +378,15 @@ function remember() {
   try {
     const values = {};
     for (const id of settings) values[id] = $(id).type === 'checkbox' ? $(id).checked : $(id).value;
-    localStorage.setItem('momentreel', JSON.stringify({ order, values, edits }));
+    localStorage.setItem('momentreel', JSON.stringify({ order, own, values, edits }));
   } catch (e) {}
 }
 function restore() {
   try {
     const saved = JSON.parse(localStorage.getItem('momentreel'));
     order = saved.order || [];
+    // A list saved before this was kept may have an order of its own.
+    own = saved.own ?? order.length > 0;
     edits = saved.edits || {};
     for (const [id, v] of Object.entries(saved.values)) if (settings.includes(id)) $(id)[$(id).type === 'checkbox' ? 'checked' : 'value'] = v;
     if (saved.values.device === undefined) $('device').value = { 0: 0, 3: 1, 4: 1, 6: 1, 7: 1, 5: 2 }[$('format').value] ?? 3;
@@ -429,7 +434,45 @@ function named(name, detail) {
   const small = document.createElement('div'); small.className = 'soft'; small.textContent = detail;
   box.append(small); return box;
 }
+// The server sends the files in order of date. That is the order of the video, until the
+// user makes another one; then new files go in at their date.
+function place() {
+  order = order.filter(id => files.has(id));
+  if (!own || !order.length) { order = state.files.map(f => f.id); own = false; return; }
+  for (const f of state.files) {
+    if (order.includes(f.id)) continue;
+    const at = order.findIndex(id => files.get(id).date > f.date);
+    order.splice(at < 0 ? order.length : at, 0, f.id);
+  }
+}
+// The files that break the order of date: as few as possible.
+function outOfOrder() {
+  const dates = order.map(id => files.get(id).date), ends = [], before = [];
+  dates.forEach((d, i) => {
+    let at = 0;
+    while (at < ends.length && dates[ends[at]] <= d) at++;
+    before[i] = at ? ends[at - 1] : undefined;
+    ends[at] = i;
+  });
+  const odd = new Set(order);
+  for (let i = ends[ends.length - 1]; i !== undefined; i = before[i]) odd.delete(order[i]);
+  return odd;
+}
+const UNSURE = { day: 'Geschat: alleen de dag is bekend, uit de bestandsnaam.', number: 'Geschat: geen opnamedatum, geplaatst bij het dichtstbijzijnde cameranummer.', file: 'Geschat: geen opnamedatum gevonden, dus geplaatst op de datum van het bestand.' };
+function notice(odd) {
+  const combined = $('combine').checked && order.length > 1;
+  const unsure = order.filter(id => UNSURE[files.get(id).source]).length;
+  $('ordernote').hidden = !combined;
+  $('bydate').hidden = !combined || !odd.size;
+  const parts = [];
+  if (odd.size) parts.push(lang === 'en' ? `${odd.size} not in order of date (!)` : `${odd.size} niet op datumvolgorde (!)`);
+  if (unsure) parts.push(lang === 'en' ? `${unsure} placed by estimate (?)` : `${unsure} op geschatte plek (?)`);
+  $('ordertext').textContent = parts.join(' · ') || T('Op volgorde van opname.');
+  $('ordertext').classList.toggle('warn', parts.length > 0);
+}
+$('bydate').onclick = () => { own = false; place(); remember(); draw(true); };
 function move(i, by) {
+  own = true;
   [order[i], order[i + by]] = [order[i + by], order[i]];
   remember(); draw(true);
 }
@@ -437,14 +480,24 @@ function move(i, by) {
 function draw(force) {
   if (!state) return;
   const running = state.job.running;
-  const key = JSON.stringify([order, state.files.map(f => f.id), state.results, running, lang, edits]);
+  const key = JSON.stringify([order, state.files.map(f => f.id), state.results, running, lang, edits, $('combine').checked]);
   if (force || key !== shown) {
     shown = key;
+    const odd = $('combine').checked ? outOfOrder() : new Set();
+    notice(odd);
     $('files').replaceChildren(...order.map((id, i) => {
       const f = files.get(id);
       const img = document.createElement('img');
       img.src = '/api/thumb?id=' + id; img.alt = ''; img.loading = 'lazy';
-      return row(img, named(f.name, f.date.slice(8, 10) + '-' + f.date.slice(5, 7) + '-' + f.date.slice(0, 4) + ' · ' + size(f.size) + (f.local ? ' · ' + T('op de server') : '') + (edits[id] ? ' · ' + T('aangepast') : '')),
+      const name = named(f.name, f.date.slice(8, 10) + '-' + f.date.slice(5, 7) + '-' + f.date.slice(0, 4) + ' · ' + size(f.size) + (f.local ? ' · ' + T('op de server') : '') + (edits[id] ? ' · ' + T('aangepast') : ''));
+      const marks = [odd.has(id) ? T('niet op datum') + ' (!)' : '', UNSURE[f.source] ? T('plek geschat') + ' (?)' : ''].filter(Boolean);
+      if (marks.length) {
+        const mark = document.createElement('div');
+        mark.className = 'soft warn'; mark.textContent = marks.join(' · ');
+        mark.title = [odd.has(id) ? T('Staat niet op volgorde van opnamedatum.') : '', UNSURE[f.source] ? T(UNSURE[f.source]) : ''].filter(Boolean).join(' ');
+        name.append(mark);
+      }
+      return row(img, name,
         button('✎', T('Aanpassen'), () => openEdit(id), running),
         button('↑', T('Eerder in de video'), () => move(i, -1), i === 0),
         button('↓', T('Later in de video'), () => move(i, 1), i === order.length - 1),
@@ -579,9 +632,7 @@ async function refresh() {
     if (!reply.ok) throw 0;
     state = await reply.json();
     files = new Map(state.files.map(f => [f.id, f]));
-    // Keep the chosen order; new files go to the end, oldest first.
-    order = order.filter(id => files.has(id));
-    for (const f of state.files) if (!order.includes(f.id)) order.push(f.id);
+    place();
     remember(); draw();
   } catch (e) {
     $('error').textContent = T('Geen verbinding met de server.');
@@ -615,6 +666,7 @@ $('sort').onchange = () => {
   const by = $('sort').value;
   $('sort').value = '';
   if (!by) return;
+  own = by !== 'old';
   order.sort((a, b) => by === 'name' ? files.get(a).name.localeCompare(files.get(b).name, lang, { numeric: true })
     : (by === 'old' ? 1 : -1) * files.get(a).date.localeCompare(files.get(b).date));
   remember(); draw(true);
@@ -737,7 +789,7 @@ $('new').onclick = async () => {
   preset(0);
   for (const [id, v] of Object.entries({ title: '', music_volume: '40', video_volume: '100' })) $(id).value = v;
   $('combine').checked = true; $('title_on_picture').checked = false;
-  order = []; $('player').hidden = true; $('player').removeAttribute('src');
+  order = []; own = false; $('player').hidden = true; $('player').removeAttribute('src');
   remember(); await act('/api/new'); draw(true);
   scrollTo(0, 0);
 };

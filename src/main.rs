@@ -291,8 +291,7 @@ fn post(app: &Arc<App>, request: &mut Request, path: &str, url: &str) -> Reply {
                 let _ = fs::remove_dir_all(&folder);
                 return Err(e);
             }
-            let date = taken(app, &target, query(url, "modified").parse().ok());
-            fs::write(folder.join(".date"), date).map_err(broken)
+            record(app, &folder, &target, query(url, "modified").parse().ok())
         }
         "/api/add" => add_local(app, &query(url, "path")),
         "/api/add-music" => {
@@ -522,7 +521,15 @@ fn add_local(app: &App, relative: &str) -> Reply {
     }
     let modified = source.metadata().and_then(|m| m.modified()).ok()
         .and_then(|t| t.duration_since(UNIX_EPOCH).ok()).map(|d| d.as_millis() as i64);
-    fs::write(folder.join(".date"), taken(app, &link, modified)).map_err(broken)
+    record(app, &folder, &link, modified)
+}
+
+/// Writes down when the file was made and how that is known. The date goes last: it marks
+/// the upload as complete.
+fn record(app: &App, folder: &Path, file: &Path, modified_ms: Option<i64>) -> Reply {
+    let (date, source) = taken(app, file, modified_ms);
+    fs::write(folder.join(".source"), source).map_err(broken)?;
+    fs::write(folder.join(".date"), date).map_err(broken)
 }
 
 fn clear_folder(folder: &Path) -> Reply {
@@ -530,21 +537,30 @@ fn clear_folder(folder: &Path) -> Reply {
     fs::create_dir_all(folder).map_err(broken)
 }
 
-/// When a picture was taken or a video recorded: from the file itself, else from the browser.
-fn taken(app: &App, file: &Path, modified_ms: Option<i64>) -> String {
+/// When a picture was taken or a video recorded: from the file itself, else from its name,
+/// else from the browser. The second value says which of these it was.
+fn taken(app: &App, file: &Path, modified_ms: Option<i64>) -> (String, &'static str) {
     const SHAPE: &str = "%Y-%m-%d %H:%M:%S";
     if convert::is_photo(file) {
-        if let Some(t) = photo::exif(file).taken.filter(|t| t.len() == 19 && t.is_ascii()) {
-            return format!("{}-{}-{}", &t[..4], &t[5..7], &t[8..]);
+        if let Some(t) = photo::exif(file).taken.filter(|t| t.len() == 19 && t.is_ascii() && !t.starts_with("0000")) {
+            return (format!("{}-{}-{}", &t[..4], &t[5..7], &t[8..]), "camera");
         }
     } else if let Some(ffprobe) = &app.tools.ffprobe {
         let out = Command::new(ffprobe).args(["-v", "error", "-show_entries", "format_tags=creation_time", "-of", "csv=p=0"]).arg(file).output();
         if let Some(date) = out.ok().and_then(|o| DateTime::parse_from_rfc3339(String::from_utf8_lossy(&o.stdout).trim()).ok()) {
-            return date.with_timezone(&Local).format(SHAPE).to_string();
+            // Before 1995 means the clock of the camera was never set.
+            let date = date.with_timezone(&Local);
+            if date.format("%Y").to_string().as_str() >= "1995" {
+                return (date.format(SHAPE).to_string(), "camera");
+            }
         }
     }
+    let stem = file.file_stem().unwrap_or_default().to_string_lossy();
+    if let Some((date, with_time)) = convert::date_from_name(&stem) {
+        return (date.format(SHAPE).to_string(), if with_time { "name" } else { "day" });
+    }
     let date = modified_ms.and_then(DateTime::from_timestamp_millis).map(|d| d.with_timezone(&Local)).unwrap_or_else(Local::now);
-    date.format(SHAPE).to_string()
+    (date.format(SHAPE).to_string(), "file")
 }
 
 /// The uploaded file in the folder with this id.
@@ -574,9 +590,27 @@ fn dimensions(app: &App, folder: &Path, file: &Path) -> Option<(u32, u32)> {
     Some((w.parse().ok()?, h.parse().ok()?))
 }
 
+/// A file without any date of its own goes next to the file of the same camera series
+/// with the nearest number.
+fn estimate_by_number(files: &mut [Value]) {
+    let series = |f: &Value| convert::numbered(Path::new(f["name"].as_str().unwrap_or_default()));
+    let known: Vec<(String, i64, Value)> = files.iter()
+        .filter(|f| matches!(f["source"].as_str(), Some("camera" | "name")))
+        .filter_map(|f| series(f).map(|(name, number)| (name, number, f["date"].clone())))
+        .collect();
+    for file in files.iter_mut().filter(|f| f["source"] == "file") {
+        let Some((name, number)) = series(file) else { continue };
+        let near = known.iter().filter(|(n, at, _)| *n == name && (at - number).abs() <= 200).min_by_key(|(_, at, _)| (at - number).abs());
+        if let Some((_, _, date)) = near {
+            file["date"] = date.clone();
+            file["source"] = json!("number");
+        }
+    }
+}
+
 fn state(app: &App, lang: Lang) -> Value {
     let mut measured = Vec::new();
-    let mut files: Vec<(String, Value)> = fs::read_dir(app.data.join("uploads")).into_iter().flatten().flatten().filter_map(|e| {
+    let mut files: Vec<Value> = fs::read_dir(app.data.join("uploads")).into_iter().flatten().flatten().filter_map(|e| {
         let id = e.file_name().into_string().ok()?;
         let file = upload(app, &id)?;
         // The date is written last: without it the upload is still being handled.
@@ -585,9 +619,12 @@ fn state(app: &App, lang: Lang) -> Value {
         if let Some((w, h)) = dimensions(app, &e.path(), &file) {
             measured.push((convert::is_photo(&file), w, h));
         }
-        Some((date.clone(), json!({ "id": id, "name": convert::file_name(&file), "date": date, "size": size, "photo": convert::is_photo(&file), "local": file.is_symlink() })))
+        let source = fs::read_to_string(e.path().join(".source")).unwrap_or_default();
+        Some(json!({ "source": source, "id": id, "name": convert::file_name(&file), "date": date, "size": size, "photo": convert::is_photo(&file), "local": file.is_symlink() }))
     }).collect();
-    files.sort_by(|a, b| a.0.cmp(&b.0));
+    estimate_by_number(&mut files);
+    let text = |v: &Value, key: &str| v[key].as_str().unwrap_or_default().to_string();
+    files.sort_by_cached_key(|f| (text(f, "date"), text(f, "name").to_lowercase()));
     let mut results: Vec<(u128, Value)> = fs::read_dir(app.data.join("results")).into_iter().flatten().flatten().filter_map(|e| {
         let meta = e.metadata().ok()?;
         let made = meta.modified().ok()?.duration_since(UNIX_EPOCH).ok()?.as_millis();
@@ -607,7 +644,7 @@ fn state(app: &App, lang: Lang) -> Value {
     json!({
         "advice": advice,
         "media": media,
-        "files": files.into_iter().map(|f| f.1).collect::<Vec<_>>(),
+        "files": files,
         "results": results.into_iter().map(|r| r.1).collect::<Vec<_>>(),
         "music": music,
         "demo": p.demo.as_deref().map(convert::file_name),
