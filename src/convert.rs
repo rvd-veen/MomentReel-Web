@@ -163,6 +163,9 @@ pub struct Job {
     pub edits: Vec<Edit>,
     /// Fade every part in from black and out to black.
     pub fade: bool,
+    /// Dissolve between source i-1 and i where `blend[i]`, like a film director cuts within one
+    /// scene; empty means never. Where it is false the parts go through black (`fade`).
+    pub blend: Vec<bool>,
     /// Let photos move slowly.
     pub motion: bool,
     /// Shown before the first part of a combined video.
@@ -240,11 +243,15 @@ pub struct Title {
     pub text: String,
     /// On a dimmed first picture instead of black.
     pub on_picture: bool,
+    /// A picture of the user's own behind the words; goes before `on_picture`.
+    pub picture: Option<PathBuf>,
 }
 
 pub const TITLE_SECONDS: u32 = 3;
 pub const TITLE_LENGTH: usize = 40;
 const FADE: f64 = 0.4;
+/// Length of one dissolve, and the distance between the places where a part can be cut.
+pub const BLEND: f64 = 0.5;
 
 /// The filter for a number of quarter turns clockwise.
 pub fn quarter_turns(turns: u8) -> &'static str {
@@ -295,7 +302,7 @@ fn part(job: &Job, tools: &Tools, i: usize) -> Part {
 }
 
 /// Adds the changes to the picture and sound, cutting and fading to the FFmpeg arguments of one part.
-fn adjust(mut args: Vec<OsString>, part: &Part, fade: bool) -> Vec<OsString> {
+fn adjust(mut args: Vec<OsString>, part: &Part, (fade_in, fade_out): (bool, bool)) -> Vec<OsString> {
     let mut extra: Vec<OsString> = Vec::new();
     // A photo, or a video without sound, gets silence; there is nothing to change about that.
     let silence = args.iter().any(|a| a.to_string_lossy().starts_with("anullsrc="));
@@ -315,10 +322,16 @@ fn adjust(mut args: Vec<OsString>, part: &Part, fade: bool) -> Vec<OsString> {
             before.push_str(&format!("setpts=PTS/{},", speed.factor()));
         }
         let mut filter = args[i + 1].to_string_lossy().replacen("scale=", &format!("{before}scale="), 1);
-        if let Some(length) = part.length.filter(|_| fade) {
+        if let Some(length) = part.length {
             let (d, out) = fade_times(length);
-            filter.push_str(&format!(",fade=t=in:st=0:d={d:.3},fade=t=out:st={out:.3}:d={d:.3}"));
-            sound.push(format!("afade=t=in:st=0:d={d:.3},afade=t=out:st={out:.3}:d={d:.3}"));
+            if fade_in {
+                filter.push_str(&format!(",fade=t=in:st=0:d={d:.3}"));
+                sound.push(format!("afade=t=in:st=0:d={d:.3}"));
+            }
+            if fade_out {
+                filter.push_str(&format!(",fade=t=out:st={out:.3}:d={d:.3}"));
+                sound.push(format!("afade=t=out:st={out:.3}:d={d:.3}"));
+            }
         }
         args[i + 1] = filter.into();
     }
@@ -688,6 +701,15 @@ fn with_encoder(args: &[OsString], output: &Output, encoder: &str) -> Vec<OsStri
         let old = output.video_codec().len();
         args.splice(at..at + old, output.card_codec(encoder));
     }
+    // Each card has its own name for "a forced picture can be cut at"; AMD has none, and a part
+    // that then cannot be cut keeps a plain cut.
+    if let Some(at) = args.iter().position(|a| a == "-forced-idr") {
+        match encoder {
+            "h264_qsv" => args[at] = "-forced_idr".into(),
+            "h264_amf" => drop(args.drain(at..at + 2)),
+            _ => {}
+        }
+    }
     args
 }
 
@@ -1054,6 +1076,97 @@ fn ask(name: String, reason: Msg, cancel: &AtomicBool, send: &dyn Fn(Event)) -> 
 }
 
 /// Makes the parts of the card again with the processor.
+/// Makes the encoder put a full picture every `BLEND` seconds, where a part can be cut without
+/// encoding it again.
+fn cuttable(args: &mut Vec<OsString>) {
+    let output = args.len() - 1;
+    args.splice(output..output, os(&["-force_key_frames", &format!("expr:gte(t,n_forced*{BLEND})"), "-forced-idr", "1"]));
+}
+
+/// Which sides of part `i` go through black.
+fn fades(job: &Job, i: usize, titled: bool) -> (bool, bool) {
+    if job.blend.is_empty() {
+        return (job.fade, job.fade);
+    }
+    let dissolves = |at: usize| job.blend.get(at).copied().unwrap_or(false);
+    (job.fade && !(if i == 0 { titled } else { dissolves(i) }), job.fade && !dissolves(i + 1))
+}
+
+/// Replaces each place marked for a dissolve by a short piece in which one part goes over into
+/// the next. Only those pieces are encoded again; the rest is copied. A part that cannot be cut
+/// as expected is left whole, with a plain cut.
+fn dissolve(job: &Job, tools: &Tools, work: &Path, parts: &[(PathBuf, bool)], encoder: Option<&str>, cancel: &AtomicBool) -> Result<Vec<PathBuf>, Failure> {
+    let pause = &job.control.pause;
+    let lengths: Vec<f64> = parts.iter().map(|(p, _)| length(tools, p).unwrap_or(0.0)).collect();
+    // Where the tail of each part starts, and whether it dissolves into the next one.
+    let tail = |i: usize| ((lengths[i] - BLEND) / BLEND + 0.01).floor() * BLEND;
+    let mut blend = vec![false; parts.len()];
+    for i in 1..parts.len() {
+        let head = if blend[i - 1] { BLEND } else { 0.0 };
+        // Both parts need something left between their dissolves.
+        blend[i] = parts[i].1 && tail(i - 1) - head >= BLEND - 0.01 && lengths[i] >= 2.0 * BLEND - 0.01;
+    }
+    let mut cut = Vec::new();
+    for i in 0..parts.len() {
+        job.control.hold(cancel);
+        let head = blend[i];
+        let has_tail = blend.get(i + 1).copied().unwrap_or(false);
+        let mut times = Vec::new();
+        if head {
+            times.push(BLEND);
+        }
+        if has_tail {
+            times.push(tail(i));
+        }
+        if times.is_empty() {
+            cut.push((None, parts[i].0.clone(), None));
+            continue;
+        }
+        let at: Vec<String> = times.iter().map(|t| format!("{:.3}", t - 0.01)).collect();
+        let mut args = os(&["-hide_banner", "-loglevel", "error", "-y", "-i"]);
+        args.push(parts[i].0.clone().into());
+        args.extend(os(&["-map", "0", "-c", "copy", "-f", "segment", "-segment_times", &at.join(","), "-reset_timestamps", "1"]));
+        args.push(work.join(format!("piece{i}_%d.mp4")).into());
+        run(&tools.ffmpeg, &args, cancel, pause)?;
+        let mut pieces = (0..=times.len()).map(|n| work.join(format!("piece{i}_{n}.mp4")));
+        let first = head.then(|| pieces.next().unwrap_or_default());
+        let body = pieces.next().unwrap_or_default();
+        let last = has_tail.then(|| pieces.next().unwrap_or_default());
+        cut.push((first, body, last));
+    }
+    let mut out = Vec::new();
+    for i in 0..parts.len() {
+        if blend[i] {
+            let (before, after) = (cut[i - 1].2.clone().unwrap_or_default(), cut[i].0.clone().unwrap_or_default());
+            let whole = length(tools, &before).filter(|_| has_content(&after));
+            match whole {
+                Some(seconds) if seconds >= BLEND - 0.05 && length(tools, &after).is_some_and(|l| (l - BLEND).abs() < 0.1) => {
+                    let target = work.join(format!("over{i}.mp4"));
+                    let mut args = os(&["-hide_banner", "-loglevel", "error", "-y", "-i"]);
+                    args.push(before.into());
+                    args.push("-i".into());
+                    args.push(after.into());
+                    args.extend(os(&["-filter_complex", &format!(
+                        "[0:v]settb=AVTB,fps=30[a];[1:v]settb=AVTB,fps=30[b];[a][b]xfade=transition=fade:duration={BLEND}:offset={:.3},format=yuv420p[v];[0:a][1:a]acrossfade=d={BLEND}[s]",
+                        (seconds - BLEND).max(0.0)), "-map", "[v]", "-map", "[s]"]));
+                    args.extend(job.output.video_codec());
+                    args.extend(os(&["-r", "30", "-c:a", "aac", "-b:a", "128k", "-ar", "44100", "-ac", "2"]));
+                    args.push(target.clone().into());
+                    if let Some(encoder) = encoder {
+                        args = with_encoder(&args, &job.output, encoder);
+                    }
+                    execute(&tools.ffmpeg, &args, cancel, pause, encoder.map(|_| STALL), None)?;
+                    out.push(target);
+                }
+                // The cut did not fall where it was asked: keep every second of both parts.
+                _ => out.extend([before, after]),
+            }
+        }
+        out.push(cut[i].1.clone());
+    }
+    Ok(out)
+}
+
 fn remake(job: &Job, tools: &Tools, parts: &mut Vec<(PathBuf, Vec<OsString>)>, cancel: &AtomicBool, send: &dyn Fn(Event)) -> Result<(), Failure> {
     let n = parts.len();
     for (i, (_, args)) in parts.drain(..).enumerate() {
@@ -1068,7 +1181,9 @@ fn remake(job: &Job, tools: &Tools, parts: &mut Vec<(PathBuf, Vec<OsString>)>, c
 fn combine(job: &Job, tools: &Tools, work: &Path, gpu: &mut Gpu, cancel: &AtomicBool, send: &dyn Fn(Event)) -> Result<(PathBuf, Vec<String>, usize), Failure> {
     let fail = |e: std::io::Error| raw(e);
     std::fs::create_dir_all(work).map_err(fail)?;
-    let mut list = String::new();
+    // The parts in order, each with whether it dissolves from the one before.
+    let mut parts: Vec<(PathBuf, bool)> = Vec::new();
+    let titled = job.title.as_ref().is_some_and(|t| !t.text.trim().is_empty());
     let mut used = Vec::new();
     let mut skip_all = false;
     let mut left = 0;
@@ -1093,7 +1208,10 @@ fn combine(job: &Job, tools: &Tools, work: &Path, gpu: &mut Gpu, cancel: &Atomic
         if job.motion && is_photo(source) {
             add_motion(&mut args, &job.output, seconds_for(job, i), i % 2 == 0);
         }
-        let args = adjust(args, &part, job.fade);
+        let mut args = adjust(args, &part, fades(job, i, titled));
+        if !job.blend.is_empty() {
+            cuttable(&mut args);
+        }
         let result = gpu.make(job, tools, i, &args, &segment, cancel, send, part.length);
         let problem = match result {
             Err(Failure::Cancelled) => return Err(Failure::Cancelled),
@@ -1122,8 +1240,7 @@ fn combine(job: &Job, tools: &Tools, work: &Path, gpu: &mut Gpu, cancel: &Atomic
             continue;
         }
         used.push(file_name(source));
-        let escaped = segment.to_string_lossy().replace('\\', "/").replace('\'', "'\\''");
-        list.push_str(&format!("file '{escaped}'\n"));
+        parts.push((segment.clone(), job.blend.get(i).copied().unwrap_or(false)));
         first.get_or_insert(segment);
         send(Event::Progress(i + 1));
     }
@@ -1139,13 +1256,34 @@ fn combine(job: &Job, tools: &Tools, work: &Path, gpu: &mut Gpu, cancel: &Atomic
         }
         match made {
             Ok(segment) => {
-                let escaped = segment.to_string_lossy().replace('\\', "/").replace('\'', "'\\''");
-                list.insert_str(0, &format!("file '{escaped}'\n"));
+                if let Some(next) = parts.first_mut() {
+                    next.1 = !job.blend.is_empty();
+                }
+                parts.insert(0, (segment, false));
             }
             Err(Failure::Cancelled) => return Err(Failure::Cancelled),
             Err(Failure::Message(e)) => send(Event::Log(Msg::TitleFailed(Box::new(explain(e))))),
         }
     }
+    let files = if parts.iter().any(|(_, blend)| *blend) {
+        send(Event::Status(Msg::Merging));
+        let mut joined = dissolve(job, tools, work, &parts, gpu.encoder, cancel);
+        if let (Some(_), Err(Failure::Message(_))) = (gpu.encoder, &joined) {
+            // All pieces of one video must come from the same encoder.
+            gpu.card_lost("Overgang".into(), send);
+            remake(job, tools, &mut by_card, cancel, send)?;
+            if let Some(title) = job.title.as_ref().filter(|_| titled) {
+                title_segment(job, tools, work, title, first.as_deref(), None, cancel)?;
+            }
+            joined = dissolve(job, tools, work, &parts, None, cancel);
+        }
+        joined?
+    } else {
+        parts.into_iter().map(|(path, _)| path).collect()
+    };
+    let list: String = files.iter()
+        .map(|f| format!("file '{}'\n", f.to_string_lossy().replace('\\', "/").replace('\'', "'\\''")))
+        .collect();
     let concat = work.join("concat.txt");
     std::fs::write(&concat, list).map_err(fail)?;
     let partial = work.join("combined.partial.mp4");
@@ -1246,7 +1384,7 @@ pub fn process(job: &Job, tools: &Tools, cancel: &AtomicBool, send: &dyn Fn(Even
             if job.motion && is_photo(source) {
                 add_motion(&mut args, &job.output, seconds_for(job, i), i % 2 == 0);
             }
-            let args = adjust(args, &part, job.fade);
+            let args = adjust(args, &part, (job.fade, job.fade));
             let converted = gpu.make(job, tools, i, &args, &partial, cancel, send, part.length);
             let result = converted.and_then(|_| {
                 if has_content(&partial) { add_music(job, tools, &partial, cancel) } else { Ok(()) }
@@ -1325,9 +1463,16 @@ fn title_segment(job: &Job, tools: &Tools, work: &Path, title: &Title, first: Op
     let lines = title_lines(&title.text);
     let top = (f64::from(h) - line_height * lines.len() as f64) / 2.0;
     let mut filters = Vec::new();
-    let picture = first.filter(|_| title.on_picture);
+    let own = title.picture.as_deref().filter(|p| p.is_file());
+    if let Some(own) = own {
+        // Read like any photo in the list, so that turned phone pictures come out right.
+        let args = photo_args(own, Path::new("own.mp4"), true, 1, &job.output);
+        execute(&tools.ffmpeg, &args, cancel, &job.control.pause, None, Some(work))?;
+    }
+    let still = own.map(|_| work.join("own.mp4"));
+    let picture = still.as_deref().or(first.filter(|_| title.on_picture));
     if let Some(segment) = picture {
-        let mut args = os(&["-hide_banner", "-loglevel", "error", "-y", "-ss", "0.5", "-i"]);
+        let mut args = os(&["-hide_banner", "-loglevel", "error", "-y", "-ss", if own.is_some() { "0" } else { "0.5" }, "-i"]);
         args.push(segment.into());
         args.extend(os(&["-frames:v", "1", "background.png"]));
         execute(&tools.ffmpeg, &args, cancel, &job.control.pause, None, Some(work))?;
@@ -1343,7 +1488,10 @@ fn title_segment(job: &Job, tools: &Tools, work: &Path, title: &Title, first: Op
     filters.push("setsar=1,fps=30,format=yuv420p".to_string());
     if job.fade {
         let (d, out) = fade_times(f64::from(TITLE_SECONDS));
-        filters.push(format!("fade=t=in:st=0:d={d:.3},fade=t=out:st={out:.3}:d={d:.3}"));
+        filters.push(format!("fade=t=in:st=0:d={d:.3}"));
+        if job.blend.is_empty() {
+            filters.push(format!("fade=t=out:st={out:.3}:d={d:.3}"));
+        }
     }
     let mut args = os(&["-hide_banner", "-loglevel", "error", "-y"]);
     if picture.is_some() && work.join("background.png").is_file() {
@@ -1355,6 +1503,9 @@ fn title_segment(job: &Job, tools: &Tools, work: &Path, title: &Title, first: Op
     args.extend(os(&["-map", "0:v:0", "-map", "1:a:0"]));
     args.extend(job.output.video_codec());
     args.extend(os(&["-r", "30", "-c:a", "aac", "-b:a", "128k", "-t", &TITLE_SECONDS.to_string(), "title.mp4"]));
+    if !job.blend.is_empty() {
+        cuttable(&mut args);
+    }
     if let Some(encoder) = encoder {
         args = with_encoder(&args, &job.output, encoder);
     }

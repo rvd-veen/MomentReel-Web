@@ -10,7 +10,7 @@ MomentReel in de browser: zet video's, foto's en muziek samen op je eigen server
 
 ### Muziek
 
-Er zitten 10 muziekjes bij, door de app zelf gemaakt en vrij te gebruiken in je video's. Eigen muziek kan ook. Met **Maak het levendig** komen er rustige overgangen en bewegen foto's langzaam. De muziek begint en eindigt zacht en herhaalt als hij korter is dan de video (alles aan te passen). Een balk toont welk bestand op welk stuk van de muziek valt.
+Er zitten 10 muziekjes bij, door de app zelf gemaakt en vrij te gebruiken in je video's. Eigen muziek kan ook. Overgangen zijn vloeiend, zoals een regisseur ze maakt (of via zwart, of uit). Met **Maak het levendig** bewegen foto's langzaam. Achter de titel kan een eigen foto. De muziek begint en eindigt zacht en herhaalt als hij korter is dan de video (alles aan te passen). Een balk toont welk bestand op welk stuk van de muziek valt.
 
 ### Slimme volgorde
 
@@ -49,7 +49,7 @@ Met ✎ naast een bestand kun je draaien, spiegelen en het begin en eind kiezen.
 | Kwaliteit | Normaal, Hoog of Beste; hoger geeft een groter bestand |
 | Samenvoegen tot één video | Aan: alles achter elkaar. Uit: een aparte video per bestand |
 | Beeld | *Alles zien* (balken) of *Vullen* (randen wegsnijden) |
-| Overgang | *Geen* of *Rustig*: de delen faden in en uit |
+| Overgang | *Vloeiend* (standaard; na meer dan zes uur eerst even naar zwart), *Via zwart* of *Geen* |
 | Seconden per foto | Hoe lang elke foto in beeld blijft |
 | Titel | Een titel van 3 seconden aan het begin, desgewenst over het eerste beeld |
 | Muziek | Eigen muziek eronder, met apart volume voor muziek en video's |
@@ -131,7 +131,7 @@ MomentReel in the browser: put videos, photos and music together on your own ser
 
 ### Music
 
-Ten pieces come with the app, synthesised by the app itself and free to use in your videos. Your own music works too. **Make it lively** adds gentle transitions and slowly moving photos. Music fades in and out and repeats when it is shorter than the video (all adjustable). A bar shows which file falls on which part of the music.
+Ten pieces come with the app, synthesised by the app itself and free to use in your videos. Your own music works too. Transitions are smooth, the way a director makes them (or through black, or off). **Make it lively** moves photos slowly. The title can have a photo of your own behind it. Music fades in and out and repeats when it is shorter than the video (all adjustable). A bar shows which file falls on which part of the music.
 
 ### Smart order
 
@@ -170,7 +170,7 @@ Use ✎ next to a file to turn or mirror it and choose start and end. **More cha
 | Quality | Normal, high or best; higher makes a larger file |
 | Join into one video | On: one video. Off: a separate video per file |
 | Picture | *Show all* (bars) or *Fill* (crop the edges) |
-| Transition | *None* or *Gentle*: the parts fade in and out |
+| Transition | *Smooth* (default; more than six hours apart it goes to black first), *Through black* or *None* |
 | Seconds per photo | How long each photo is shown |
 | Title | A 3 second title at the start, optionally over the first picture |
 | Music | Your own music, with separate volumes for music and videos |

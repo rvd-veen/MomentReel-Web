@@ -286,9 +286,9 @@ fn idle(app: &App) -> Reply {
 fn post(app: &Arc<App>, request: &mut Request, path: &str, url: &str) -> Reply {
     match path {
         "/api/upload" => {
-            let name = safe_name(&query(url, "name")).ok_or_else(|| wrong("Deze bestandsnaam kan niet.", "This file name is not possible."))?;
+            let name = safe_name(&query(url, "name")).ok_or_else(|| wrong("Deze bestandsnaam kan niet worden gebruikt.", "This file name is not possible."))?;
             if !convert::is_video(Path::new(&name)) && !convert::is_photo(Path::new(&name)) {
-                return Err(wrong("Dit soort bestand kan niet. Kies een video of foto (JPG, PNG, WEBP, BMP).", "This kind of file is not supported. Choose a video or photo (JPG, PNG, WEBP, BMP)."));
+                return Err(wrong("Dit soort bestand wordt niet ondersteund. Kies een video of foto (JPG, PNG, WEBP, BMP).", "This kind of file is not supported. Choose a video or photo (JPG, PNG, WEBP, BMP)."));
             }
             let folder = app.data.join("uploads").join(convert::random_id());
             fs::create_dir_all(&folder).map_err(broken)?;
@@ -309,9 +309,9 @@ fn post(app: &Arc<App>, request: &mut Request, path: &str, url: &str) -> Reply {
         }
         "/api/music" => {
             idle(app)?;
-            let name = safe_name(&query(url, "name")).ok_or_else(|| wrong("Deze bestandsnaam kan niet.", "This file name is not possible."))?;
+            let name = safe_name(&query(url, "name")).ok_or_else(|| wrong("Deze bestandsnaam kan niet worden gebruikt.", "This file name is not possible."))?;
             if !is_music(Path::new(&name)) {
-                return Err(wrong("Dit soort muziekbestand kan niet.", "This kind of music file is not supported."));
+                return Err(wrong("Dit soort muziekbestand wordt niet ondersteund.", "This kind of music file is not supported."));
             }
             clear_folder(&app.data.join("music"))?;
             receive(app, request, &app.data.join("music").join(name))
@@ -322,6 +322,17 @@ fn post(app: &Arc<App>, request: &mut Request, path: &str, url: &str) -> Reply {
             let made = tunes::file(&app.data.join("tunes"), index, query(url, "lang") == "en").map_err(broken)?;
             clear_folder(&app.data.join("music"))?;
             symlink(&made, &app.data.join("music").join(made.file_name().unwrap_or_default())).map_err(broken)
+        }
+        "/api/title-picture" => {
+            idle(app)?;
+            let name = safe_name(&query(url, "name")).filter(|n| convert::is_photo(Path::new(n)))
+                .ok_or_else(|| wrong("Kies een foto (JPG, PNG, WEBP of BMP).", "Choose a photo (JPG, PNG, WEBP or BMP)."))?;
+            clear_folder(&app.data.join("title"))?;
+            receive(app, request, &app.data.join("title").join(name))
+        }
+        "/api/remove-title-picture" => {
+            idle(app)?;
+            clear_folder(&app.data.join("title"))
         }
         "/api/remove-music" => {
             idle(app)?;
@@ -345,6 +356,7 @@ fn post(app: &Arc<App>, request: &mut Request, path: &str, url: &str) -> Reply {
             idle(app)?;
             clear_folder(&app.data.join("uploads"))?;
             clear_folder(&app.data.join("music"))?;
+            clear_folder(&app.data.join("title"))?;
             *app.progress.lock().unwrap() = Progress::default();
             Ok(())
         }
@@ -499,7 +511,7 @@ fn look(root: &Path, dir: &str, kind: Kind, search: &str) -> Option<Found> {
 }
 
 fn browse(app: &App, dir: &str, kind: Kind, search: &str) -> Result<Value, Fail> {
-    let found = look(&app.media, dir, kind, search).ok_or_else(|| wrong("Deze map is er niet.", "This folder does not exist."))?;
+    let found = look(&app.media, dir, kind, search).ok_or_else(|| wrong("Deze map bestaat niet.", "This folder does not exist."))?;
     Ok(json!({ "folders": found.folders, "more": found.more,
                "files": found.files.into_iter().map(|(name, size, time)| json!({ "name": name, "size": size, "time": time })).collect::<Vec<_>>() }))
 }
@@ -661,6 +673,7 @@ fn state(app: &App, lang: Lang) -> Value {
         "files": files,
         "results": results.into_iter().map(|r| r.1).collect::<Vec<_>>(),
         "music": music,
+        "title_picture": title_picture(app).map(|f| convert::file_name(&f)),
         "music_seconds": music_file(app).and_then(|f| convert::length(&app.tools, &f)),
         "tunes": tunes::TUNES.iter().map(|t| if lang == Lang::En { t.name.1 } else { t.name.0 }).collect::<Vec<_>>(),
         "demo": p.demo.as_deref().map(convert::file_name),
@@ -711,6 +724,22 @@ fn source(app: &App, request: Request, id: &str) {
     send_video(request, file, &name, true);
 }
 
+/// The user's own picture behind the title.
+fn title_picture(app: &App) -> Option<PathBuf> {
+    fs::read_dir(app.data.join("title")).ok()?.next()?.ok().map(|e| e.path())
+}
+
+/// Where one file goes over into the next: within one moment they dissolve, after more than
+/// six hours the picture goes through black first.
+fn dissolves(app: &App, ids: &[&str]) -> Vec<bool> {
+    let date = |id: &str| fs::read_to_string(app.data.join("uploads").join(id).join(".date")).ok()
+        .and_then(|d| chrono::NaiveDateTime::parse_from_str(&d, "%Y-%m-%d %H:%M:%S").ok());
+    (0..ids.len()).map(|i| i > 0 && match (date(ids[i - 1]), date(ids[i])) {
+        (Some(a), Some(b)) => (b - a).num_hours().abs() < 6,
+        _ => true,
+    }).collect()
+}
+
 fn make(app: &Arc<App>, wanted: &Value) -> Reply {
     let ids: Vec<&str> = wanted["ids"].as_array().map(|a| a.iter().filter_map(Value::as_str).collect()).unwrap_or_default();
     let sources: Vec<PathBuf> = ids.iter().filter_map(|id| upload(app, id)).collect();
@@ -737,6 +766,7 @@ fn make(app: &Arc<App>, wanted: &Value) -> Reply {
         .clamp(*convert::PHOTO_SECONDS_RANGE.start(), *convert::PHOTO_SECONDS_RANGE.end());
     let title = wanted["title"].as_str().unwrap_or("").trim().chars().take(convert::TITLE_LENGTH).collect::<String>();
     let combine = flag("combine");
+    let director = wanted["director"].as_bool().unwrap_or(true);
     let job = Job {
         destination: app.data.join("results"),
         temp: app.data.join("temp"),
@@ -750,9 +780,10 @@ fn make(app: &Arc<App>, wanted: &Value) -> Reply {
         encoders: if flag("card") { convert::CARD_ENCODERS.to_vec() } else { Vec::new() },
         card_fails_at: None,
         edits: ids.iter().map(|id| edit_of(&wanted["edits"][*id])).collect(),
-        fade: flag("fade"),
+        fade: flag("fade") || director,
+        blend: if director && combine { dissolves(app, &ids) } else { Vec::new() },
         motion: flag("lively"),
-        title: (combine && !title.is_empty()).then(|| convert::Title { text: title, on_picture: flag("title_on_picture") }),
+        title: (combine && !title.is_empty()).then(|| convert::Title { text: title, on_picture: flag("title_on_picture"), picture: title_picture(app) }),
         limit: None,
         sources,
     };

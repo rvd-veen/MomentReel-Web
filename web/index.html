@@ -164,7 +164,7 @@
     <label class="button">+ Toevoegen
       <input id="add" type="file" multiple hidden accept="video/*,image/jpeg,image/png,image/webp,image/bmp,.mkv,.avi,.wmv,.3gp">
     </label>
-    <button id="pick" hidden>Kiezen van de server</button>
+    <button id="pick" hidden>Kiezen op de server</button>
     <div id="uploading" class="soft" role="status"></div>
     <progress id="upbar" max="100" value="0" hidden></progress>
     <p id="empty" class="soft">Nog niets toegevoegd. Kies video's of foto's (JPG, PNG, WEBP of BMP). Je originelen blijven ongewijzigd.</p>
@@ -173,7 +173,7 @@
       <select id="sort" aria-label="Sorteren">
         <option value="">Sorteren…</option><option value="old">Oudste eerst</option><option value="new">Nieuwste eerst</option><option value="name">Op naam</option>
       </select>
-      <button id="clear">Lijst legen</button>
+      <button id="clear">Lijst leegmaken</button>
       <span id="total" class="soft"></span>
     </div>
     <div id="ordernote" class="row" hidden style="margin-top:8px"><span id="ordertext" class="soft"></span><button id="bydate" hidden>Zet op datum</button></div>
@@ -209,13 +209,19 @@
       <select id="quality"><option value="0">Normaal</option><option value="1">Hoog</option><option value="2">Beste</option></select>
     </label>
     <div class="field">Beeld <input id="fill" type="checkbox" hidden><span class="seg" data-for="fill"><button type="button" data-value="0">Alles zien</button><button type="button" data-value="1">Vullen</button></span></div>
-    <div class="field">Overgang <input id="fade" type="checkbox" hidden><span class="seg" data-for="fade"><button type="button" data-value="0">Geen</button><button type="button" data-value="1">Rustig</button></span></div>
+    <div class="field">Overgang <input id="fade" type="checkbox" hidden><input id="director" type="checkbox" checked hidden><span class="seg" id="transition"><button type="button" data-value="smooth">Vloeiend</button><button type="button" data-value="black">Via zwart</button><button type="button" data-value="none">Geen</button></span></div>
+    <div class="soft" id="smoothhint">Als een regisseur: beelden vloeien in elkaar over. Zit er meer dan zes uur tussen, dan eerst even naar zwart.</div>
     <label class="field">Maak het levendig <input id="lively" type="checkbox"></label>
-    <div class="soft">Rustige overgangen en foto’s die langzaam bewegen.</div>
+    <div class="soft">Foto’s bewegen langzaam mee.</div>
     <label class="field">Samenvoegen tot één video <input id="combine" type="checkbox" checked></label>
     <label class="field" id="secondsrow">Seconden per foto <input id="seconds" type="number" min="1" max="60" value="4"></label>
     <label class="field">Titel aan het begin <input id="title" type="text" maxlength="40" placeholder="niet verplicht"></label>
     <label class="field">Titel over het eerste beeld <input id="title_on_picture" type="checkbox"></label>
+    <div class="row">
+      <label class="button">Eigen foto achter de titel <input id="titlepicture" type="file" hidden accept="image/jpeg,image/png,image/webp,image/bmp"></label>
+      <span id="titlepicturename" class="soft"></span>
+      <button type="button" id="notitlepicture" hidden>Foto weghalen</button>
+    </div>
     <div class="row">
       <label class="button">Muziek kiezen <input id="music" type="file" hidden accept="audio/*"></label>
       <button id="pickmusic" hidden>Muziek van de server</button>
@@ -239,8 +245,8 @@
       <select id="load"><option value="2">Vol (snelst)</option><option value="1">Half</option><option value="0">Rustig (traagst)</option></select>
     </label>
     <div class="soft">Half gebruikt de helft van de processorkernen, rustig een kwart. De videokaart valt hier niet onder.</div>
-    <label class="field">Sneller maken met de videokaart <input id="card" type="checkbox" checked></label>
-    <div class="soft">Lukt de videokaart niet, dan doet de processor het. Speelt de memory ball het resultaat niet af, zet dit dan uit.</div>
+    <label class="field">Video maken met de videokaart <input id="card" type="checkbox" checked></label>
+    <div class="soft">Sneller. Hapert je video of speelt hij niet goed af, zet dit dan uit.</div>
   </section>
 
   <div class="two actionbar"><button id="demo" disabled>Korte demo</button><button id="make" class="main" disabled>Maak video…</button></div>
@@ -315,7 +321,7 @@
 </main>
 <script>
 const $ = id => document.getElementById(id);
-const settings = ['device','platform','format','quality','combine','fill','fade','lively','seconds','title','title_on_picture','music_volume','video_volume','music_fade_in','music_fade_out','music_repeat','card','load'];
+const settings = ['device','platform','format','quality','combine','fill','fade','director','lively','seconds','title','title_on_picture','music_volume','video_volume','music_fade_in','music_fade_out','music_repeat','card','load'];
 let own = false, order = [], files = new Map(), state = null, uploading = false, timer, shown = '', wasRunning = false;
 
 // The page is written in Dutch; this is the English for each of its texts.
@@ -326,7 +332,7 @@ const EN = {
   "Van je video's en foto's één filmpje": 'Your videos and photos in one film',
   "Video's en foto's": 'Videos and photos', '+ Toevoegen': '+ Add',
   "Nog niets toegevoegd. Kies video's of foto's (JPG, PNG, WEBP of BMP). Je originelen blijven ongewijzigd.": 'Nothing added yet. Choose videos or photos (JPG, PNG, WEBP or BMP). Your originals stay unchanged.',
-  'Sorteren': 'Sort', 'Sorteren…': 'Sort…', 'Oudste eerst': 'Oldest first', 'Nieuwste eerst': 'Newest first', 'Op naam': 'By name', 'Lijst legen': 'Clear list',
+  'Sorteren': 'Sort', 'Sorteren…': 'Sort…', 'Oudste eerst': 'Oldest first', 'Nieuwste eerst': 'Newest first', 'Op naam': 'By name', 'Lijst leegmaken': 'Clear list',
   '2. Instellingen': '2. Settings', 'Waarvoor?': 'What is it for?', 'Vierkant 720×720': 'Square 720×720', 'Vierkant 1080×1080': 'Square 1080×1080',
   'Tv 1280×720': 'TV 1280×720', 'Tv 1920×1080': 'TV 1920×1080', 'Tv 2K 2560×1440': 'TV 2K 2560×1440', 'Tv 4K 3840×2160': 'TV 4K 3840×2160',
   '2K en 4K duren langer en geven grote bestanden. Kleiner beeldmateriaal wordt er niet scherper van.': '2K and 4K take longer and make large files. Smaller material does not get sharper.', 'Telefoon 1080×1920': 'Phone 1080×1920',
@@ -338,8 +344,8 @@ const EN = {
   'Muziek kiezen': 'Choose music', 'Muziek weghalen': 'Remove music', 'Geen muziek': 'No music', 'Volume muziek': 'Music volume', "Volume van je video's": 'Volume of your videos',
   'Belasting server': 'Server load', 'Vol (snelst)': 'Full (fastest)', 'Half': 'Half', 'Rustig (traagst)': 'Calm (slowest)',
   'Half gebruikt de helft van de processorkernen, rustig een kwart. De videokaart valt hier niet onder.': 'Half uses half of the processor cores, calm a quarter. The graphics card is not limited by this.',
-  'Sneller maken met de videokaart': 'Faster with the graphics card',
-  'Lukt de videokaart niet, dan doet de processor het. Speelt de memory ball het resultaat niet af, zet dit dan uit.': 'If the graphics card fails, the processor does it. If your memory ball cannot play the result, turn this off.',
+  'Video maken met de videokaart': 'Make the video with the graphics card',
+  'Sneller. Hapert je video of speelt hij niet goed af, zet dit dan uit.': 'Faster. If your video stutters or does not play well, turn this off.',
   'Voortgang': 'Progress', 'Maak video': 'Make video', 'Maak video…': 'Make video…', 'Korte demo': 'Short demo', 'Nieuwe video': 'New video',
   'Waarvoor?': 'What is it for?', 'Tv': 'TV', 'Mobiel': 'Mobile', 'Anders': 'Other', 'Formaat': 'Size', 'Beeld': 'Picture', 'Alles zien': 'Show all', 'Vullen': 'Fill', 'Overgang': 'Transition', 'Geen': 'None', 'Rustig': 'Gentle',
   'Klopt dit?': 'Is this right?', 'Aanpassen': 'Change', 'Akkoord, maak video': 'Yes, make video', 'Alles': 'All', "Alleen video's": 'Videos only', "Alleen foto's": 'Photos only',
@@ -349,7 +355,7 @@ const EN = {
   'Vast formaat: 480 × 480': 'Fixed size: 480 × 480', 'Meer pixels kan de bol niet tonen.': 'The ball cannot show more pixels.', 'Aanbevolen': 'Advised', 'Voeg bestanden toe voor een advies.': 'Add files to get advice.',
   'Past bij de scherpte van je bestanden.': 'Matches the sharpness of your files.', 'Je beelden zijn vooral staand; op een liggend scherm komen er balken.': 'Your files are mostly upright; a wide screen shows bars.', 'Je beelden zijn vooral liggend; op een staand scherm komen er balken.': 'Your files are mostly wide; an upright screen shows bars.',
   'Bestanden': 'Files', 'alles in één video': 'all in one video', "losse video's": 'separate videos', 'Titel': 'Title', 'Muziek': 'Music', 'Per foto': 'Per photo', 'Belasting': 'Load',
-  'Opnieuw beginnen? De lijst, titel en muziek worden gewist. Gemaakte video’s en je eigen originelen blijven staan.': 'Start again? The list, title and music are cleared. Made videos and your own originals stay.', 'Overslaan': 'Skip', 'Maak het levendig': 'Make it lively', 'Rustige overgangen en foto’s die langzaam bewegen.': 'Gentle transitions and photos that move slowly.', 'Muziek uit de app…': 'Music from the app…', 'Muziek uit de app': 'Music from the app', 'Muziek aanpassen': 'Adjust the music', 'Muziek zacht beginnen': 'Fade the music in', 'Muziek zacht eindigen': 'Fade the music out', 'Herhalen als het nummer korter is': 'Repeat a song that is too short', 'Zet op datum': 'Put in date order', 'Op volgorde van opname.': 'In the order they were taken.', 'niet op datum': 'not by date', 'plek geschat': 'estimated', 'Staat niet op volgorde van opnamedatum.': 'Not in the order it was taken.', 'Geschat: alleen de dag is bekend, uit de bestandsnaam.': 'Estimate: only the day is known, from the file name.', 'Geschat: geen opnamedatum, geplaatst bij het dichtstbijzijnde cameranummer.': 'Estimate: no recording date, placed next to the nearest camera number.', 'Geschat: geen opnamedatum gevonden, dus geplaatst op de datum van het bestand.': 'Estimate: no recording date found, placed by the date of the file.', 'Alles overslaan': 'Skip all', 'Stoppen': 'Stop', 'Meldingen': 'Messages',
+  'Opnieuw beginnen? De lijst, titel en muziek worden gewist. Gemaakte video’s en je eigen originelen blijven staan.': 'Start again? The list, title and music are cleared. Made videos and your own originals stay.', 'Overslaan': 'Skip', 'Maak het levendig': 'Make it lively', 'Foto’s bewegen langzaam mee.': 'Photos move slowly.', 'Vloeiend': 'Smooth', 'Via zwart': 'Through black', 'Als een regisseur: beelden vloeien in elkaar over. Zit er meer dan zes uur tussen, dan eerst even naar zwart.': 'Like a director: pictures flow into each other. More than six hours apart, and it goes to black first.', 'Eigen foto achter de titel': 'Own photo behind the title', 'Foto weghalen': 'Remove photo', 'Muziek uit de app…': 'Music from the app…', 'Muziek uit de app': 'Music from the app', 'Muziek aanpassen': 'Adjust the music', 'Muziek zacht beginnen': 'Fade the music in', 'Muziek zacht eindigen': 'Fade the music out', 'Herhalen als het nummer korter is': 'Repeat a song that is too short', 'Zet op datum': 'Put in date order', 'Op volgorde van opname.': 'In the order they were taken.', 'niet op datum': 'not by date', 'plek geschat': 'estimated', 'Staat niet op volgorde van opnamedatum.': 'Not in the order it was taken.', 'Geschat: alleen de dag is bekend, uit de bestandsnaam.': 'Estimate: only the day is known, from the file name.', 'Geschat: geen opnamedatum, geplaatst bij het dichtstbijzijnde cameranummer.': 'Estimate: no recording date, placed next to the nearest camera number.', 'Geschat: geen opnamedatum gevonden, dus geplaatst op de datum van het bestand.': 'Estimate: no recording date found, placed by the date of the file.', 'Alles overslaan': 'Skip all', 'Stoppen': 'Stop', 'Meldingen': 'Messages',
   'Downloaden': 'Download', 'Download': 'Download',
   'Eerder in de video': 'Earlier in the video', 'Later in de video': 'Later in the video', 'Verwijderen': 'Remove', 'Afspelen': 'Play',
   'Deze gemaakte video verwijderen?': 'Delete this video?',
@@ -358,12 +364,12 @@ const EN = {
   'Wacht tot het uploaden klaar is.': 'Wait until the upload is done.', 'Voeg eerst een video of foto toe.': 'First add a video or photo.',
   'Dat lukte niet': 'That did not work', 'Uploaden lukte niet': 'Upload failed', 'Uploaden': 'Uploading', 'Geen verbinding tijdens het uploaden.': 'Connection lost during the upload.',
   'Geen verbinding met de server.': 'No connection to the server.',
-  'Kiezen van de server': 'Choose from the server', 'Muziek van de server': 'Music from the server', 'Map omhoog': 'Up one folder',
+  'Kiezen op de server': 'Choose from the server', 'Muziek van de server': 'Music from the server', 'Map omhoog': 'Up one folder',
   'Alles kiezen': 'Select all', 'Annuleren': 'Cancel', 'Toevoegen': 'Add', 'Hier staat niets dat je kunt gebruiken.': 'There is nothing here that you can use.',
   'Er is meer dan hier getoond wordt. Zoek om het te vinden.': 'There is more than is shown here. Search to find it.',
   'Zoeken, ook in submappen': 'Search, also in subfolders', 'Keuze wissen': 'Clear selection', 'Meer tonen': 'Show more', 'Zoeken…': 'Searching…', "Video's en foto's op de server": 'Videos and photos on the server',
   'Muziek op de server': 'Music on the server', 'op de server': 'on the server',
-  'Lijst legen? Geüploade kopieën worden van de server verwijderd. Bestanden in je eigen mappen blijven staan.': 'Clear the list? Uploaded copies are removed from the server. Files in your own folders stay.'
+  'Lijst leegmaken? Geüploade kopieën worden van de server verwijderd. Bestanden in je eigen mappen blijven staan.': 'Clear the list? Uploaded copies are removed from the server. Files in your own folders stay.'
 };
 let lang = 'nl';
 try { lang = localStorage.getItem('momentreel-lang') || (/^nl\b/i.test(navigator.language) ? 'nl' : 'en'); } catch (e) {}
@@ -513,7 +519,9 @@ function showMusic() {
     if (!f) return;
     const lasts = f.photo ? Number($('seconds').value) : f.seconds ? Math.max(0, Math.min(e.end ?? f.seconds, f.seconds) - (e.start || 0)) / (e.speed || 1) : null;
     if (lasts === null) { $('timeline').hidden = true; $('ttext').textContent = ''; return; }
-    parts.push({ name: f.name, lasts });
+    // A dissolve is shared with what comes before.
+    const before = parts.length && $('director').checked && (parts[parts.length - 1].date === undefined || Math.abs(Date.parse(f.date.replace(' ', 'T')) - parts[parts.length - 1].date) < 6 * 36e5);
+    parts.push({ name: f.name, lasts: Math.max(0, lasts - (before ? .5 : 0)), date: Date.parse(f.date.replace(' ', 'T')) });
   }
   const total = parts.reduce((n, p) => n + p.lasts, 0), song = state.music_seconds;
   $('timeline').hidden = !combined || !total || !song;
@@ -539,7 +547,7 @@ function showMusic() {
   $('ttext').textContent = song >= total - .5
     ? (en ? `The song (${at}) is longer than your video (${clockText(total)}): it stops where the video ends.` : `Het nummer (${at}) is langer dan je video (${clockText(total)}): het stopt aan het eind van de video.`)
     : repeat ? (en ? `The song lasts ${at} and then starts again, during ${during}.` : `Het nummer duurt ${at} en begint dan opnieuw, tijdens ${during}.`)
-    : (en ? `The music ends after ${at}, during ${during}. It is silent after that.` : `De muziek stopt na ${at}, tijdens ${during}. Daarna is ze stil.`);
+    : (en ? `The music ends after ${at}, during ${during}. It is silent after that.` : `De muziek stopt na ${at}, tijdens ${during}. Daarna hoor je niets meer.`);
 }
 $('tune').onchange = () => { const id = $('tune').value; $('tune').value = ''; if (id !== '') act('/api/tune?id=' + id); };
 
@@ -597,7 +605,10 @@ function draw(force) {
   const combine = $('combine').checked;
   devices();
   $('title').disabled = !combine;
-  $('title_on_picture').disabled = !combine || !$('title').value.trim();
+  $('title_on_picture').disabled = !combine || !$('title').value.trim() || !!state.title_picture;
+  $('titlepicture').disabled = !combine || running;
+  $('titlepicturename').textContent = state.title_picture || '';
+  $('notitlepicture').hidden = !state.title_picture;
   $('secondsrow').hidden = !state.files.some(f => f.photo);
   $('make').disabled = running || uploading || !order.length;
   $('make').textContent = running ? T('Bezig…') : !combine && order.length > 1
@@ -681,6 +692,9 @@ function devices() {
   $('advicetext').textContent = text;
   $('advicewhy').textContent = why;
   $('useadvice').hidden = best === null || format.value === best;
+  const transition = $('director').checked ? 'smooth' : $('fade').checked ? 'black' : 'none';
+  for (const b of $('transition').children) b.setAttribute('aria-pressed', b.dataset.value === transition);
+  $('smoothhint').hidden = transition !== 'smooth';
   for (const seg of document.querySelectorAll('.seg[data-for]')) {
     const on = $(seg.dataset.for).checked;
     for (const b of seg.children) b.setAttribute('aria-pressed', (b.dataset.value === '1') === on);
@@ -729,7 +743,7 @@ $('music').onchange = async () => {
   $('uploading').textContent = ''; await refresh();
 };
 $('nomusic').onclick = () => act('/api/remove-music');
-$('clear').onclick = () => { if (confirm(T('Lijst legen? Geüploade kopieën worden van de server verwijderd. Bestanden in je eigen mappen blijven staan.'))) act('/api/clear'); };
+$('clear').onclick = () => { if (confirm(T('Lijst leegmaken? Geüploade kopieën worden van de server verwijderd. Bestanden in je eigen mappen blijven staan.'))) act('/api/clear'); };
 $('sort').onchange = () => {
   const by = $('sort').value;
   $('sort').value = '';
@@ -833,7 +847,7 @@ function summary() {
     [T('Formaat'), chosenText('format')],
     [T('Kwaliteit'), chosenText('quality')],
     [T('Beeld'), T($('fill').checked ? 'Vullen' : 'Alles zien')],
-    [T('Overgang'), T($('fade').checked ? 'Rustig' : 'Geen')]
+    [T('Overgang'), T($('director').checked ? 'Vloeiend' : $('fade').checked ? 'Via zwart' : 'Geen')]
   ];
   if (state.files.some(f => f.photo)) rows.push([T('Per foto'), $('seconds').value + ' sec']);
   rows.push([T('Titel'), ($('combine').checked && $('title').value.trim()) || T('Geen')],
@@ -852,12 +866,19 @@ $('demo').onclick = () => start(true);
 for (const b of document.querySelectorAll('[data-device]')) b.onclick = () => { preset(Number(b.dataset.device)); remember(); draw(); };
 for (const seg of document.querySelectorAll('.seg[data-for]'))
   for (const b of seg.children) b.onclick = () => { $(seg.dataset.for).checked = b.dataset.value === '1'; remember(); draw(); };
+for (const b of $('transition').children) b.onclick = () => { $('director').checked = b.dataset.value === 'smooth'; $('fade').checked = b.dataset.value === 'black'; remember(); draw(); };
+$('titlepicture').onchange = async () => {
+  const file = $('titlepicture').files[0];
+  $('titlepicture').value = '';
+  if (file) await act('/api/title-picture?name=' + encodeURIComponent(file.name), file);
+};
+$('notitlepicture').onclick = () => act('/api/remove-title-picture');
 $('new').onclick = async () => {
   if (order.length && !confirm(T('Opnieuw beginnen? De lijst, titel en muziek worden gewist. Gemaakte video’s en je eigen originelen blijven staan.'))) return;
   preset(0);
   for (const [id, v] of Object.entries({ title: '', music_volume: '40', video_volume: '100' })) $(id).value = v;
   for (const id of ['music_fade_in','music_fade_out','music_repeat']) $(id).checked = true;
-  $('combine').checked = true; $('title_on_picture').checked = false; $('lively').checked = false; $('fade').checked = false;
+  $('combine').checked = true; $('title_on_picture').checked = false; $('lively').checked = false; $('fade').checked = false; $('director').checked = true;
   order = []; own = false; $('player').hidden = true; $('player').removeAttribute('src');
   remember(); await act('/api/new'); draw(true);
   scrollTo(0, 0);
