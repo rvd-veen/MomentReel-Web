@@ -761,6 +761,7 @@ fn make(app: &Arc<App>, wanted: &Value) -> Reply {
         fade_in: wanted["music_fade_in"].as_bool().unwrap_or(true),
         fade_out: wanted["music_fade_out"].as_bool().unwrap_or(true),
         repeat: wanted["music_repeat"].as_bool().unwrap_or(true),
+        duck: wanted["duck"].as_bool().unwrap_or(true),
     });
     let seconds = (number("seconds", convert::PHOTO_SECONDS.into()) as u32)
         .clamp(*convert::PHOTO_SECONDS_RANGE.start(), *convert::PHOTO_SECONDS_RANGE.end());
@@ -782,6 +783,7 @@ fn make(app: &Arc<App>, wanted: &Value) -> Reply {
         edits: ids.iter().map(|id| edit_of(&wanted["edits"][*id])).collect(),
         fade: flag("fade") || director,
         blend: if director && combine { dissolves(app, &ids) } else { Vec::new() },
+        level: wanted["level"].as_bool().unwrap_or(true),
         style: convert::Style::from_key(wanted["style"].as_str().unwrap_or("")),
         motion: flag("lively"),
         title: (combine && !title.is_empty()).then(|| convert::Title { text: title, on_picture: flag("title_on_picture"), picture: title_picture(app) }),

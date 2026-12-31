@@ -26,6 +26,8 @@ pub struct Music {
     pub fade_out: bool,
     /// Start the song again when it is shorter than the video; otherwise it just ends.
     pub repeat: bool,
+    /// Make the music softer while something is heard in the video, such as talking.
+    pub duck: bool,
 }
 
 /// Picture sizes on offer. The first is the Crystal Ball and the default.
@@ -166,6 +168,8 @@ pub struct Job {
     /// Dissolve between source i-1 and i where `blend[i]`, like a film director cuts within one
     /// scene; empty means never. Where it is false the parts go through black (`fade`).
     pub blend: Vec<bool>,
+    /// Bring the sound of every video to the same loudness.
+    pub level: bool,
     /// The colour style of the whole video.
     pub style: Style,
     /// Let photos move slowly.
@@ -335,6 +339,8 @@ struct Part {
     /// Seconds in the result, when known.
     length: Option<f64>,
     cut: bool,
+    /// Decibels to add, so that this part is as loud as the others.
+    gain: Option<f64>,
 }
 
 fn part(job: &Job, tools: &Tools, i: usize) -> Part {
@@ -358,12 +364,39 @@ fn part(job: &Job, tools: &Tools, i: usize) -> Part {
     if !photo {
         length = length.map(|l| l / edit.speed.factor());
     }
+    // Measured over the whole part, also for a sample: that must sound like the real video.
+    let heard = job.level && !photo && !edit.mute && has_audio(tools, source);
+    let gain = if heard { even_gain(tools, source, start, length.filter(|_| cut).map(|l| l * edit.speed.factor())) } else { None };
     if let Some(limit) = job.limit {
         if length.is_none_or(|l| l > limit) {
             (length, cut) = (Some(limit), true);
         }
     }
-    Part { edit, start, length, cut }
+    Part { edit, start, length, cut, gain }
+}
+
+/// Loudness every video is brought to, in LUFS; usual for online video.
+const LOUDNESS: f64 = -16.0;
+/// Below this there is only hiss, which must not be turned up.
+const QUIET: f64 = -45.0;
+const MOST_GAIN: f64 = 15.0;
+
+/// The number of decibels that brings this piece of sound to `LOUDNESS`.
+fn even_gain(tools: &Tools, source: &Path, start: f64, seconds: Option<f64>) -> Option<f64> {
+    let mut command = Command::new(&tools.ffmpeg);
+    command.args(["-hide_banner", "-nostats"]);
+    if start > 0.0 {
+        command.args(["-ss", &format!("{start:.3}")]);
+    }
+    if let Some(seconds) = seconds {
+        command.args(["-t", &format!("{seconds:.3}")]);
+    }
+    command.arg("-i").arg(source).args(["-vn", "-sn", "-dn", "-map", "0:a:0", "-af", "ebur128=framelog=verbose", "-f", "null", "-"]);
+    platform::hide_console(&mut command);
+    let text = String::from_utf8_lossy(&command.output().ok()?.stderr).into_owned();
+    // The summary at the end holds the loudness of the whole piece.
+    let loudness: f64 = text.lines().rev().find_map(|l| l.trim().strip_prefix("I:")?.strip_suffix("LUFS")?.trim().parse().ok())?;
+    (loudness > QUIET).then(|| (LOUDNESS - loudness).clamp(-MOST_GAIN, MOST_GAIN))
 }
 
 /// Adds the changes to the picture and sound, cutting and fading to the FFmpeg arguments of one part.
@@ -376,6 +409,10 @@ fn adjust(mut args: Vec<OsString>, part: &Part, (fade_in, fade_out): (bool, bool
     if !silence {
         if speed != Speed::Normal {
             sound.push(format!("atempo={}", speed.factor()));
+        }
+        if let Some(gain) = part.gain {
+            // The limiter keeps sudden bangs from distorting after turning up.
+            sound.push(format!("volume={gain:.1}dB,alimiter=limit=0.95:level=disabled"));
         }
         if part.edit.mute {
             sound.push("volume=0".into());
@@ -995,9 +1032,14 @@ pub fn music_args(video: &Path, target: &Path, music: &Music, audio: bool, lengt
         // Silence after the song, so that the video is not cut off with it.
         track.push_str(",apad");
     }
-    let filter = if audio {
-        format!("[0:a:0]volume={}[own];[1:a:0]{track}[music];[own][music]amix=inputs=2:duration=first:normalize=0,alimiter=limit=0.95:level=disabled[out]",
+    const MIX: &str = "amix=inputs=2:duration=first:normalize=0,alimiter=limit=0.95:level=disabled[out]";
+    let filter = if audio && music.duck && music.video_volume > 0 {
+        // The video's own sound, limited to where voices are, holds the music down.
+        format!("[0:a:0]aformat=sample_rates=44100:channel_layouts=stereo,volume={},asplit=2[own][heard];[heard]highpass=f=200,lowpass=f=3500[key];\
+            [1:a:0]{track}[music];[music][key]sidechaincompress=threshold=0.03:ratio=6:attack=150:release=900[low];[own][low]{MIX}",
             volume(music.video_volume))
+    } else if audio {
+        format!("[0:a:0]volume={}[own];[1:a:0]{track}[music];[own][music]{MIX}", volume(music.video_volume))
     } else {
         format!("[1:a:0]{track}[out]")
     };

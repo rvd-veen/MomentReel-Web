@@ -215,6 +215,7 @@
     <div class="field">Beeld <input id="fill" type="checkbox" hidden><span class="seg" data-for="fill"><button type="button" data-value="0">Alles zien</button><button type="button" data-value="1">Vullen</button></span></div>
     <div class="field">Overgang <input id="fade" type="checkbox" hidden><input id="director" type="checkbox" checked hidden><span class="seg" id="transition"><button type="button" data-value="smooth">Vloeiend</button><button type="button" data-value="black">Via zwart</button><button type="button" data-value="none">Geen</button></span></div>
     <div class="soft" id="smoothhint">Als een regisseur: beelden vloeien in elkaar over. Zit er meer dan zes uur tussen, dan eerst even naar zwart.</div>
+    <label class="field">Geluid overal even hard <input id="level" type="checkbox" checked></label>
     <label class="field">Maak het levendig <input id="lively" type="checkbox"></label>
     <div class="soft">Foto’s bewegen langzaam mee.</div>
     <div class="field">Stijl <span id="stylename" class="soft"></span></div>
@@ -243,6 +244,7 @@
     <details><summary>Muziek aanpassen</summary>
     <label class="field">Volume muziek <input id="music_volume" type="range" min="0" max="100" value="40"></label>
     <label class="field">Volume van je video's <input id="video_volume" type="range" min="0" max="100" value="100"></label>
+    <label class="field">Muziek zachter bij praten <input id="duck" type="checkbox" checked></label>
     <label class="field">Muziek zacht beginnen <input id="music_fade_in" type="checkbox" checked></label>
     <label class="field">Muziek zacht eindigen <input id="music_fade_out" type="checkbox" checked></label>
     <label class="field">Herhalen als het nummer korter is <input id="music_repeat" type="checkbox" checked></label>
@@ -328,7 +330,7 @@
 </main>
 <script>
 const $ = id => document.getElementById(id);
-const settings = ['device','platform','format','quality','combine','fill','fade','director','style','lively','seconds','title','title_on_picture','music_volume','video_volume','music_fade_in','music_fade_out','music_repeat','card','load'];
+const settings = ['device','platform','format','quality','combine','fill','fade','director','level','duck','style','lively','seconds','title','title_on_picture','music_volume','video_volume','music_fade_in','music_fade_out','music_repeat','card','load'];
 let own = false, order = [], files = new Map(), state = null, uploading = false, timer, shown = '', wasRunning = false;
 
 // The page is written in Dutch; this is the English for each of its texts.
@@ -362,7 +364,7 @@ const EN = {
   'Vast formaat: 480 × 480': 'Fixed size: 480 × 480', 'Meer pixels kan de bol niet tonen.': 'The ball cannot show more pixels.', 'Aanbevolen': 'Advised', 'Voeg bestanden toe voor een advies.': 'Add files to get advice.',
   'Past bij de scherpte van je bestanden.': 'Matches the sharpness of your files.', 'Je beelden zijn vooral staand; op een liggend scherm komen er balken.': 'Your files are mostly upright; a wide screen shows bars.', 'Je beelden zijn vooral liggend; op een staand scherm komen er balken.': 'Your files are mostly wide; an upright screen shows bars.',
   'Bestanden': 'Files', 'alles in één video': 'all in one video', "losse video's": 'separate videos', 'Titel': 'Title', 'Muziek': 'Music', 'Per foto': 'Per photo', 'Belasting': 'Load',
-  'Opnieuw beginnen? De lijst, titel en muziek worden gewist. Gemaakte video’s en je eigen originelen blijven staan.': 'Start again? The list, title and music are cleared. Made videos and your own originals stay.', 'Overslaan': 'Skip', 'Maak het levendig': 'Make it lively', 'Foto’s bewegen langzaam mee.': 'Photos move slowly.', 'Vloeiend': 'Smooth', 'Via zwart': 'Through black', 'Als een regisseur: beelden vloeien in elkaar over. Zit er meer dan zes uur tussen, dan eerst even naar zwart.': 'Like a director: pictures flow into each other. More than six hours apart, and it goes to black first.', 'Eigen foto achter de titel': 'Own photo behind the title', 'Foto weghalen': 'Remove photo', 'Stijl': 'Style', 'Origineel': 'Original', 'Levendig': 'Vivid', 'Warm': 'Warm', 'Koel': 'Cool', 'Zwart-wit': 'Mono', 'Nostalgie': 'Nostalgia', 'Muziek uit de app…': 'Music from the app…', 'Muziek uit de app': 'Music from the app', 'Muziek aanpassen': 'Adjust the music', 'Muziek zacht beginnen': 'Fade the music in', 'Muziek zacht eindigen': 'Fade the music out', 'Herhalen als het nummer korter is': 'Repeat a song that is too short', 'Zet op datum': 'Put in date order', 'Op volgorde van opname.': 'In the order they were taken.', 'niet op datum': 'not by date', 'plek geschat': 'estimated', 'Staat niet op volgorde van opnamedatum.': 'Not in the order it was taken.', 'Geschat: alleen de dag is bekend, uit de bestandsnaam.': 'Estimate: only the day is known, from the file name.', 'Geschat: geen opnamedatum, geplaatst bij het dichtstbijzijnde cameranummer.': 'Estimate: no recording date, placed next to the nearest camera number.', 'Geschat: geen opnamedatum gevonden, dus geplaatst op de datum van het bestand.': 'Estimate: no recording date found, placed by the date of the file.', 'Alles overslaan': 'Skip all', 'Stoppen': 'Stop', 'Meldingen': 'Messages',
+  'Opnieuw beginnen? De lijst, titel en muziek worden gewist. Gemaakte video’s en je eigen originelen blijven staan.': 'Start again? The list, title and music are cleared. Made videos and your own originals stay.', 'Overslaan': 'Skip', 'Maak het levendig': 'Make it lively', 'Foto’s bewegen langzaam mee.': 'Photos move slowly.', 'Vloeiend': 'Smooth', 'Via zwart': 'Through black', 'Als een regisseur: beelden vloeien in elkaar over. Zit er meer dan zes uur tussen, dan eerst even naar zwart.': 'Like a director: pictures flow into each other. More than six hours apart, and it goes to black first.', 'Eigen foto achter de titel': 'Own photo behind the title', 'Foto weghalen': 'Remove photo', 'Stijl': 'Style', 'Geluid overal even hard': 'Same loudness everywhere', 'Muziek zachter bij praten': 'Lower music when people talk', 'Origineel': 'Original', 'Levendig': 'Vivid', 'Warm': 'Warm', 'Koel': 'Cool', 'Zwart-wit': 'Mono', 'Nostalgie': 'Nostalgia', 'Muziek uit de app…': 'Music from the app…', 'Muziek uit de app': 'Music from the app', 'Muziek aanpassen': 'Adjust the music', 'Muziek zacht beginnen': 'Fade the music in', 'Muziek zacht eindigen': 'Fade the music out', 'Herhalen als het nummer korter is': 'Repeat a song that is too short', 'Zet op datum': 'Put in date order', 'Op volgorde van opname.': 'In the order they were taken.', 'niet op datum': 'not by date', 'plek geschat': 'estimated', 'Staat niet op volgorde van opnamedatum.': 'Not in the order it was taken.', 'Geschat: alleen de dag is bekend, uit de bestandsnaam.': 'Estimate: only the day is known, from the file name.', 'Geschat: geen opnamedatum, geplaatst bij het dichtstbijzijnde cameranummer.': 'Estimate: no recording date, placed next to the nearest camera number.', 'Geschat: geen opnamedatum gevonden, dus geplaatst op de datum van het bestand.': 'Estimate: no recording date found, placed by the date of the file.', 'Alles overslaan': 'Skip all', 'Stoppen': 'Stop', 'Meldingen': 'Messages',
   'Downloaden': 'Download', 'Download': 'Download',
   'Eerder in de video': 'Earlier in the video', 'Later in de video': 'Later in the video', 'Verwijderen': 'Remove', 'Afspelen': 'Play',
   'Deze gemaakte video verwijderen?': 'Delete this video?',
@@ -933,7 +935,7 @@ $('new').onclick = async () => {
   if (order.length && !confirm(T('Opnieuw beginnen? De lijst, titel en muziek worden gewist. Gemaakte video’s en je eigen originelen blijven staan.'))) return;
   preset(0);
   for (const [id, v] of Object.entries({ title: '', music_volume: '40', video_volume: '100' })) $(id).value = v;
-  for (const id of ['music_fade_in','music_fade_out','music_repeat']) $(id).checked = true;
+  for (const id of ['level','duck','music_fade_in','music_fade_out','music_repeat']) $(id).checked = true;
   $('combine').checked = true; $('title_on_picture').checked = false; $('lively').checked = false; $('fade').checked = false; $('director').checked = true; $('style').value = 'original';
   order = []; own = false; $('player').hidden = true; $('player').removeAttribute('src');
   remember(); await act('/api/new'); draw(true);
