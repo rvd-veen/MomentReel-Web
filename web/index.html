@@ -86,6 +86,35 @@
     main > section { grid-column:1; }
     main > #setup { grid-column:2; grid-row:2 / span 3; position:sticky; top:12px; max-height:calc(100vh - 24px); overflow-y:auto; }
   }
+  /* Look: content on calm rounded surfaces, glass only on the bar at the top and the buttons to make the video. Corners are concentric: surface 26, parts 14. */
+  :root { --surface:rgba(255,255,255,.86); --fill:rgba(118,118,128,.13); --glass:rgba(255,255,255,.6); --rim:inset 0 1px 0 rgba(255,255,255,.9), inset 0 -1px 0 rgba(255,255,255,.6), 0 8px 24px rgba(0,0,0,.12); --wash:linear-gradient(165deg,#dbe8f7 0%,#f4ece4 48%,#e0eee4 100%); --line:rgba(60,60,67,.16); --soft:#55555c; }
+  @media (prefers-color-scheme: dark) { :root { --surface:rgba(28,28,30,.84); --card:#2c2c2e; --fill:rgba(118,118,128,.26); --glass:rgba(60,60,66,.5); --rim:inset 0 1px 0 rgba(255,255,255,.3), inset 0 -1px 0 rgba(255,255,255,.16), 0 8px 24px rgba(0,0,0,.4); --wash:linear-gradient(165deg,#132944 0%,#2a2033 48%,#0f261c 100%); --line:rgba(255,255,255,.11); --soft:#b4b4bc; } }
+  html { background:var(--wash) fixed; }
+  body { background:transparent; font-family:-apple-system, BlinkMacSystemFont, system-ui, sans-serif; }
+  section { background:var(--surface); border-radius:26px; padding:16px; }
+  header, .actionbar { position:sticky; z-index:5; background:var(--glass); -webkit-backdrop-filter:blur(30px) saturate(180%); backdrop-filter:blur(30px) saturate(180%); box-shadow:var(--rim); }
+  header { top:8px; padding:8px 8px 8px 12px; border-radius:28px; margin:0 0 12px; }
+  .actionbar { bottom:calc(10px + env(safe-area-inset-bottom, 0px)); padding:8px; border-radius:28px; margin:0 0 12px; }
+  button, .button, select, input[type=text], input[type=number], input[type=search] { background:var(--fill); border-color:transparent; border-radius:14px; }
+  button, .button, header select { border-radius:999px; }
+  .main { background:var(--button); border-color:var(--button); }
+  .devices button { border-radius:14px; }
+  .devices button[aria-pressed=true] { background:color-mix(in srgb, var(--accent) 16%, transparent); box-shadow:none; border-color:transparent; }
+  .seg { background:var(--fill); border-radius:999px; }
+  .seg button { border-radius:999px; }
+  .seg button[aria-pressed=true] { background:var(--card); }
+  .advice, li img, video { border-radius:14px; }
+  dialog { border-radius:26px; border-color:var(--line); }
+  dialog::backdrop { background:rgba(0,0,0,.4); -webkit-backdrop-filter:blur(8px); backdrop-filter:blur(8px); }
+  .field input[type=checkbox]:not([hidden]) { appearance:none; -webkit-appearance:none; width:46px; height:28px; border-radius:999px; background:rgba(120,120,128,.4); position:relative; cursor:pointer; margin:0; }
+  .field input[type=checkbox]:not([hidden])::after { content:""; position:absolute; top:2px; left:2px; width:24px; height:24px; border-radius:50%; background:#fff; box-shadow:0 2px 5px rgba(0,0,0,.3); transition:left .2s; }
+  .field input[type=checkbox]:checked { background:#30b357; }
+  .field input[type=checkbox]:checked::after { left:20px; }
+  .field input[type=checkbox]:disabled { cursor:default; }
+  #making:has(#job[hidden]):has(#demoplayer[hidden]):has(#hint:empty) { display:none; }
+  @media (prefers-reduced-motion: reduce) { .field input[type=checkbox]::after { transition:none; } }
+  @media (prefers-reduced-transparency: reduce), (prefers-contrast: more) { section, header, .actionbar { background:var(--card); -webkit-backdrop-filter:none; backdrop-filter:none; } }
+  @media (min-width:900px) { main > section { grid-column:1; } main > .actionbar { grid-column:1; position:static; } main > #setup { grid-row:2 / span 4; top:84px; max-height:calc(100vh - 96px); } }
 </style>
 </head>
 <body>
@@ -98,7 +127,7 @@
   </header>
 
   <section>
-    <h2>1. Video's en foto's</h2>
+    <h2>Video's en foto's</h2>
     <label class="button">+ Toevoegen
       <input id="add" type="file" multiple hidden accept="video/*,image/jpeg,image/png,image/webp,image/bmp,.mkv,.avi,.wmv,.3gp">
     </label>
@@ -118,7 +147,7 @@
   </section>
 
   <section id="setup">
-    <h2>2. Waarvoor?</h2>
+    <h2>Waarvoor?</h2>
     <div class="devices">
       <button type="button" data-device="0" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="11" r="8"/><path d="M7 21h10"/></svg><span>Memory ball</span></button>
       <button type="button" data-device="1" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="12" rx="1.5"/><path d="M8 21h8"/></svg><span>Tv</span></button>
@@ -169,9 +198,10 @@
     <div class="soft">Lukt de videokaart niet, dan doet de processor het. Speelt de memory ball het resultaat niet af, zet dit dan uit.</div>
   </section>
 
-  <section>
-    <h2>3. Maken</h2>
-    <div class="two"><button id="demo" disabled>Korte demo</button><button id="make" class="main" disabled>Maak video…</button></div>
+  <div class="two actionbar"><button id="demo" disabled>Korte demo</button><button id="make" class="main" disabled>Maak video…</button></div>
+
+  <section id="making">
+    <h2>Voortgang</h2>
     <video id="demoplayer" controls playsinline hidden></video>
     <div id="hint" class="soft" style="margin-top:8px"></div>
     <div id="job" hidden style="margin-top:12px">
@@ -188,7 +218,7 @@
   </section>
 
   <section id="made" hidden>
-    <h2>4. Downloaden</h2>
+    <h2>Downloaden</h2>
     <video id="player" controls playsinline hidden></video>
     <ul id="results"></ul>
   </section>
@@ -225,7 +255,7 @@ let order = [], files = new Map(), state = null, uploading = false, timer, shown
 // The page is written in Dutch; this is the English for each of its texts.
 const EN = {
   "Van je video's en foto's één filmpje": 'Your videos and photos in one film',
-  "1. Video's en foto's": '1. Videos and photos', '+ Toevoegen': '+ Add',
+  "Video's en foto's": 'Videos and photos', '+ Toevoegen': '+ Add',
   "Nog niets toegevoegd. Kies video's of foto's (JPG, PNG, WEBP of BMP). Je originelen blijven ongewijzigd.": 'Nothing added yet. Choose videos or photos (JPG, PNG, WEBP or BMP). Your originals stay unchanged.',
   'Sorteren': 'Sort', 'Sorteren…': 'Sort…', 'Oudste eerst': 'Oldest first', 'Nieuwste eerst': 'Newest first', 'Op naam': 'By name', 'Lijst legen': 'Clear list',
   '2. Instellingen': '2. Settings', 'Waarvoor?': 'What is it for?', 'Vierkant 720×720': 'Square 720×720', 'Vierkant 1080×1080': 'Square 1080×1080',
@@ -241,8 +271,8 @@ const EN = {
   'Half gebruikt de helft van de processorkernen, rustig een kwart. De videokaart valt hier niet onder.': 'Half uses half of the processor cores, calm a quarter. The graphics card is not limited by this.',
   'Sneller maken met de videokaart': 'Faster with the graphics card',
   'Lukt de videokaart niet, dan doet de processor het. Speelt de memory ball het resultaat niet af, zet dit dan uit.': 'If the graphics card fails, the processor does it. If your memory ball cannot play the result, turn this off.',
-  '3. Maken': '3. Make', 'Maak video': 'Make video', 'Maak video…': 'Make video…', 'Korte demo': 'Short demo', 'Nieuwe video': 'New video',
-  '2. Waarvoor?': '2. What is it for?', 'Tv': 'TV', 'Mobiel': 'Mobile', 'Anders': 'Other', 'Formaat': 'Size', 'Beeld': 'Picture', 'Alles zien': 'Show all', 'Vullen': 'Fill', 'Overgang': 'Transition', 'Geen': 'None', 'Rustig': 'Gentle',
+  'Voortgang': 'Progress', 'Maak video': 'Make video', 'Maak video…': 'Make video…', 'Korte demo': 'Short demo', 'Nieuwe video': 'New video',
+  'Waarvoor?': 'What is it for?', 'Tv': 'TV', 'Mobiel': 'Mobile', 'Anders': 'Other', 'Formaat': 'Size', 'Beeld': 'Picture', 'Alles zien': 'Show all', 'Vullen': 'Fill', 'Overgang': 'Transition', 'Geen': 'None', 'Rustig': 'Gentle',
   'Klopt dit?': 'Is this right?', 'Aanpassen': 'Change', 'Akkoord, maak video': 'Yes, make video', 'Alles': 'All', "Alleen video's": 'Videos only', "Alleen foto's": 'Photos only',
   'Zo adviseert het platform het.': 'This is what the platform advises.', 'Gangbaar formaat voor dit platform.': 'The usual size for this platform.', 'Maximaal': 'At most', 'lang.': 'long.',
   'Staand 4:5 1080×1350': 'Portrait 4:5 1080×1350', 'Staand 4:5 1440×1800': 'Portrait 4:5 1440×1800', 'Staand 1440×2560': 'Portrait 1440×2560',
@@ -251,7 +281,7 @@ const EN = {
   'Past bij de scherpte van je bestanden.': 'Matches the sharpness of your files.', 'Je beelden zijn vooral staand; op een liggend scherm komen er balken.': 'Your files are mostly upright; a wide screen shows bars.', 'Je beelden zijn vooral liggend; op een staand scherm komen er balken.': 'Your files are mostly wide; an upright screen shows bars.',
   'Bestanden': 'Files', 'alles in één video': 'all in one video', "losse video's": 'separate videos', 'Titel': 'Title', 'Muziek': 'Music', 'Per foto': 'Per photo', 'Belasting': 'Load',
   'Opnieuw beginnen? De lijst, titel en muziek worden gewist. Gemaakte video’s en je eigen originelen blijven staan.': 'Start again? The list, title and music are cleared. Made videos and your own originals stay.', 'Overslaan': 'Skip', 'Alles overslaan': 'Skip all', 'Stoppen': 'Stop', 'Meldingen': 'Messages',
-  '4. Downloaden': '4. Download', 'Download': 'Download',
+  'Downloaden': 'Download', 'Download': 'Download',
   'Eerder in de video': 'Earlier in the video', 'Later in de video': 'Later in the video', 'Verwijderen': 'Remove', 'Afspelen': 'Play',
   'Deze gemaakte video verwijderen?': 'Delete this video?',
   'Alle geüploade bestanden van de server verwijderen? Je eigen originelen blijven.': 'Remove all uploaded files from the server? Your own originals stay.',
