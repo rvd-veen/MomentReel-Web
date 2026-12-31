@@ -343,7 +343,7 @@ struct Part {
     gain: Option<f64>,
 }
 
-fn part(job: &Job, tools: &Tools, i: usize) -> Part {
+fn part(job: &Job, tools: &Tools, i: usize, cancel: &AtomicBool) -> Part {
     let source = &job.sources[i];
     let edit = job.edits.get(i).copied().unwrap_or_default();
     let photo = is_photo(source);
@@ -366,7 +366,7 @@ fn part(job: &Job, tools: &Tools, i: usize) -> Part {
     }
     // Measured over the whole part, also for a sample: that must sound like the real video.
     let heard = job.level && !photo && !edit.mute && has_audio(tools, source);
-    let gain = if heard { even_gain(tools, source, start, length.filter(|_| cut).map(|l| l * edit.speed.factor())) } else { None };
+    let gain = if heard { even_gain(tools, source, start, length.filter(|_| cut).map(|l| l * edit.speed.factor()), cancel, &job.control.pause) } else { None };
     if let Some(limit) = job.limit {
         if length.is_none_or(|l| l > limit) {
             (length, cut) = (Some(limit), true);
@@ -382,18 +382,19 @@ const QUIET: f64 = -45.0;
 const MOST_GAIN: f64 = 15.0;
 
 /// The number of decibels that brings this piece of sound to `LOUDNESS`.
-fn even_gain(tools: &Tools, source: &Path, start: f64, seconds: Option<f64>) -> Option<f64> {
-    let mut command = Command::new(&tools.ffmpeg);
-    command.args(["-hide_banner", "-nostats"]);
+fn even_gain(tools: &Tools, source: &Path, start: f64, seconds: Option<f64>, cancel: &AtomicBool, pause: &AtomicBool) -> Option<f64> {
+    let mut args = os(&["-hide_banner", "-nostats"]);
     if start > 0.0 {
-        command.args(["-ss", &format!("{start:.3}")]);
+        args.extend(os(&["-ss", &format!("{start:.3}")]));
     }
     if let Some(seconds) = seconds {
-        command.args(["-t", &format!("{seconds:.3}")]);
+        args.extend(os(&["-t", &format!("{seconds:.3}")]));
     }
-    command.arg("-i").arg(source).args(["-vn", "-sn", "-dn", "-map", "0:a:0", "-af", "ebur128=framelog=verbose", "-f", "null", "-"]);
-    platform::hide_console(&mut command);
-    let text = String::from_utf8_lossy(&command.output().ok()?.stderr).into_owned();
+    args.push("-i".into());
+    args.push(source.into());
+    args.extend(os(&["-vn", "-sn", "-dn", "-map", "0:a:0", "-af", "ebur128=framelog=verbose", "-f", "null", "-"]));
+    // Run like every conversion, so that it pauses, cancels and ends with the app.
+    let text = execute(&tools.ffmpeg, &args, cancel, pause, None, None).ok()?;
     // The summary at the end holds the loudness of the whole piece.
     let loudness: f64 = text.lines().rev().find_map(|l| l.trim().strip_prefix("I:")?.strip_suffix("LUFS")?.trim().parse().ok())?;
     (loudness > QUIET).then(|| (LOUDNESS - loudness).clamp(-MOST_GAIN, MOST_GAIN))
@@ -1306,7 +1307,7 @@ fn combine(job: &Job, tools: &Tools, work: &Path, gpu: &mut Gpu, cancel: &Atomic
         }
         send(Event::Status(Msg::Preparing { i: i + 1, n: job.sources.len(), name: file_name(source) }));
         let segment = work.join(format!("segment_{}.mp4", random_id()));
-        let part = part(job, tools, i);
+        let part = part(job, tools, i, cancel);
         let mut args = if is_photo(source) {
             photo_args(source, &segment, job.fill, seconds_for(job, i), &job.output)
         } else {
@@ -1483,7 +1484,7 @@ pub fn process(job: &Job, tools: &Tools, cancel: &AtomicBool, send: &dyn Fn(Even
             let base = source.file_stem().unwrap_or_default().to_string_lossy().into_owned();
             let target = unique_video_path(&job.destination, &format!("{base}{}", job.output.suffix()));
             let partial = job.temp.join(format!("{}.partial.mp4", random_id()));
-            let part = part(job, tools, i);
+            let part = part(job, tools, i, cancel);
             let mut args = if is_photo(source) {
                 photo_args(source, &partial, job.fill, seconds_for(job, i), &job.output)
             } else {
