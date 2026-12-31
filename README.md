@@ -28,7 +28,7 @@ De pagina werkt op een telefoon en op een computer, in het Nederlands of Engels.
 
 | Instelling | Wat het doet |
 |---|---|
-| Waarvoor? | Formaat: memory ball 480×480, vierkant 720 of 1080, tv 720p of 1080p, telefoon staand |
+| Waarvoor? | Formaat: memory ball 480×480, vierkant 720 of 1080, tv 720p, 1080p, 2K (2560×1440) of 4K (3840×2160), telefoon staand |
 | Kwaliteit | Normaal, Hoog of Beste; hoger geeft een groter bestand |
 | Samenvoegen tot één video | Aan: alles achter elkaar. Uit: een aparte video per bestand |
 | Beeld vullen | Snijdt de randen weg in plaats van balken te tonen |
@@ -50,6 +50,21 @@ flowchart LR
     E --> F
 ```
 
+### Bestanden van je NAS of server kiezen
+
+Naast uploaden kun je video's, foto's en muziek kiezen uit een map op de server. Er wordt niets gekopieerd en je originelen blijven ongewijzigd.
+
+Voeg in de stack onder `volumes` je map toe, met `:ro` (alleen lezen) erachter:
+
+```yaml
+      - /pad/naar/videos:/media/videos:ro
+      - /pad/naar/muziek:/media/muziek:ro
+```
+
+Elke map onder `/media` verschijnt in de kiezer. Zonder gekoppelde map zijn de knoppen *Kiezen van de server* en *Muziek van de server* niet zichtbaar. Iedereen die de pagina kan openen, kan uit deze mappen kiezen: stel dus een wachtwoord in als dat niet mag.
+
+<p align="center"><img src="docs/server.png" width="300" alt="Kiezen van de server"></p>
+
 ### Starten
 
 Plak deze stack in Portainer (*Stacks → Add stack*), of bewaar hem als `docker-compose.yml` en draai `docker compose up -d`. Open daarna `http://jouw-server:8080`. Je hoeft zelf niets te bouwen: GitHub Actions maakt de image.
@@ -67,6 +82,8 @@ services:
       - "8080:8080"
     volumes:
       - ./data:/data
+      # Optional: folders to pick videos, photos and music from, read only.
+      # - /path/to/your/media:/media:ro
     # Intel graphics card; remove these two lines when there is none.
     devices:
       - /dev/dri:/dev/dri
@@ -115,7 +132,7 @@ The page works on a phone and on a computer, in English or Dutch. Choose **EN** 
 
 | Setting | What it does |
 |---|---|
-| What is it for? | Size: memory ball 480×480, square 720 or 1080, TV 720p or 1080p, portrait phone |
+| What is it for? | Size: memory ball 480×480, square 720 or 1080, TV 720p, 1080p, 2K (2560×1440) or 4K (3840×2160), portrait phone |
 | Quality | Normal, high or best; higher makes a larger file |
 | Join into one video | On: one video. Off: a separate video per file |
 | Fill the screen | Crops the edges instead of showing bars |
@@ -137,6 +154,21 @@ flowchart LR
     E --> F
 ```
 
+### Picking files from your NAS or server
+
+Besides uploading you can pick videos, photos and music from a folder on the server. Nothing is copied and your originals stay unchanged.
+
+Add your folder under `volumes` in the stack, followed by `:ro` (read only):
+
+```yaml
+      - /path/to/videos:/media/videos:ro
+      - /path/to/music:/media/music:ro
+```
+
+Every folder under `/media` shows up in the picker. Without a mounted folder the buttons *Choose from the server* and *Music from the server* are hidden. Anyone who can open the page can pick from these folders, so set a password if that is not wanted.
+
+<p align="center"><img src="docs/en-server.png" width="300" alt="Choose from the server"></p>
+
 ### Start
 
 Paste this stack into Portainer (*Stacks → Add stack*), or save it as `docker-compose.yml` and run `docker compose up -d`. Then open `http://your-server:8080`. There is nothing to build yourself: GitHub Actions makes the image.
@@ -154,6 +186,8 @@ services:
       - "8080:8080"
     volumes:
       - ./data:/data
+      # Optional: folders to pick videos, photos and music from, read only.
+      # - /path/to/your/media:/media:ro
     # Intel graphics card; remove these two lines when there is none.
     devices:
       - /dev/dri:/dev/dri

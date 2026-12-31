@@ -34,6 +34,8 @@ struct Progress {
 
 struct App {
     data: PathBuf,
+    /// A folder of the server to pick files from; only ever read.
+    media: PathBuf,
     tools: Tools,
     password: Option<String>,
     progress: Mutex<Progress>,
@@ -90,7 +92,8 @@ fn main() {
     };
     println!("MomentReel Web on port {port}");
     check_card(&tools.ffmpeg);
-    let app = Arc::new(App { data, tools, password, progress: Default::default(), cancel: Default::default() });
+    let media = PathBuf::from(std::env::var("MEDIA_DIR").unwrap_or_else(|_| "/media".into()));
+    let app = Arc::new(App { data, media, tools, password, progress: Default::default(), cancel: Default::default() });
     for request in server.incoming_requests() {
         let app = app.clone();
         std::thread::spawn(move || handle(&app, request));
@@ -209,6 +212,10 @@ fn handle(app: &Arc<App>, mut request: Request) {
             let body = state(app, lang).to_string();
             text(request, 200, "application/json", body);
         }
+        (Method::Get, "/api/browse") => match browse(app, &query(&url, "dir"), query(&url, "kind") == "music") {
+            Ok(body) => text(request, 200, "application/json", body.to_string()),
+            Err((code, nl, en)) => text(request, code, "application/json", json!({ "error": pick(lang, &nl, &en) }).to_string()),
+        },
         (Method::Get, "/api/thumb") => thumb(app, request, &query(&url, "id")),
         (Method::Get, "/api/download") => download(app, request, &query(&url, "name"), query(&url, "inline") == "1"),
         (Method::Post, _) => {
@@ -276,12 +283,18 @@ fn post(app: &Arc<App>, request: &mut Request, path: &str, url: &str) -> Reply {
             let date = taken(app, &target, query(url, "modified").parse().ok());
             fs::write(folder.join(".date"), date).map_err(broken)
         }
+        "/api/add" => add_local(app, &query(url, "path")),
+        "/api/add-music" => {
+            idle(app)?;
+            let source = in_media(app, &query(url, "path")).filter(|p| p.is_file() && is_music(p)).ok_or_else(unknown)?;
+            let name = safe_name(&convert::file_name(&source)).ok_or_else(unknown)?;
+            clear_folder(&app.data.join("music"))?;
+            symlink(&source, &app.data.join("music").join(name)).map_err(broken)
+        }
         "/api/music" => {
             idle(app)?;
             let name = safe_name(&query(url, "name")).ok_or_else(|| wrong("Deze bestandsnaam kan niet.", "This file name is not possible."))?;
-            let known = Path::new(&name).extension().and_then(|e| e.to_str())
-                .is_some_and(|e| convert::MUSIC_EXTENSIONS.iter().any(|x| x.eq_ignore_ascii_case(e)));
-            if !known {
+            if !is_music(Path::new(&name)) {
                 return Err(wrong("Dit soort muziekbestand kan niet.", "This kind of music file is not supported."));
             }
             clear_folder(&app.data.join("music"))?;
@@ -335,6 +348,90 @@ fn post(app: &Arc<App>, request: &mut Request, path: &str, url: &str) -> Reply {
     }
 }
 
+fn unknown() -> Fail {
+    wrong("Onbekend bestand.", "Unknown file.")
+}
+
+fn is_music(file: &Path) -> bool {
+    file.extension().and_then(|e| e.to_str()).is_some_and(|e| convert::MUSIC_EXTENSIONS.iter().any(|x| x.eq_ignore_ascii_case(e)))
+}
+
+#[cfg(unix)]
+fn symlink(source: &Path, link: &Path) -> io::Result<()> {
+    std::os::unix::fs::symlink(source, link)
+}
+
+#[cfg(not(unix))]
+fn symlink(_: &Path, _: &Path) -> io::Result<()> {
+    Err(io::Error::other("only on Linux"))
+}
+
+/// The real place of a path inside the media folder. Nothing outside it, also not by way
+/// of "..", a full path or a link.
+fn inside(root: &Path, relative: &str) -> Option<PathBuf> {
+    if relative.split('/').any(|part| part.starts_with('.')) || Path::new(relative).is_absolute() {
+        return None;
+    }
+    let root = root.canonicalize().ok()?;
+    root.join(relative).canonicalize().ok().filter(|p| p.starts_with(&root))
+}
+
+fn in_media(app: &App, relative: &str) -> Option<PathBuf> {
+    inside(&app.media, relative)
+}
+
+/// The folders and usable files in one folder of the media folder.
+fn browse(app: &App, dir: &str, music: bool) -> Result<Value, Fail> {
+    let gone = || wrong("Deze map is er niet.", "This folder does not exist.");
+    let folder = in_media(app, dir).filter(|p| p.is_dir()).ok_or_else(gone)?;
+    let mut folders: Vec<String> = Vec::new();
+    let mut files: Vec<(String, u64)> = Vec::new();
+    for entry in fs::read_dir(folder).map_err(broken)?.flatten() {
+        let Ok(name) = entry.file_name().into_string() else { continue };
+        // Hidden files and the folders that NAS systems keep for themselves.
+        if name.starts_with(['.', '@', '#']) {
+            continue;
+        }
+        let relative = if dir.is_empty() { name.clone() } else { format!("{dir}/{name}") };
+        let Some(real) = in_media(app, &relative) else { continue };
+        let Ok(meta) = real.metadata() else { continue };
+        if meta.is_dir() {
+            folders.push(name);
+        } else if if music { is_music(&real) } else { convert::is_video(&real) || convert::is_photo(&real) } {
+            files.push((name, meta.len()));
+        }
+    }
+    folders.sort_by_key(|n| n.to_lowercase());
+    files.sort_by_key(|f| f.0.to_lowercase());
+    let more = files.len() > 1000;
+    files.truncate(1000);
+    Ok(json!({ "folders": folders, "more": more,
+               "files": files.into_iter().map(|(name, size)| json!({ "name": name, "size": size })).collect::<Vec<_>>() }))
+}
+
+/// Puts a file of the media folder in the list: as a link, so nothing is copied.
+fn add_local(app: &App, relative: &str) -> Reply {
+    let source = in_media(app, relative).filter(|p| p.is_file() && (convert::is_video(p) || convert::is_photo(p))).ok_or_else(unknown)?;
+    let uploads = app.data.join("uploads");
+    let listed = fs::read_dir(&uploads).map_err(broken)?.flatten()
+        .filter_map(|e| upload(app, e.file_name().to_str()?))
+        .any(|file| fs::read_link(file).is_ok_and(|target| target == source));
+    if listed {
+        return Ok(());
+    }
+    let name = safe_name(&convert::file_name(&source)).ok_or_else(unknown)?;
+    let folder = uploads.join(convert::random_id());
+    fs::create_dir_all(&folder).map_err(broken)?;
+    let link = folder.join(name);
+    if let Err(e) = symlink(&source, &link) {
+        let _ = fs::remove_dir_all(&folder);
+        return Err(broken(e));
+    }
+    let modified = source.metadata().and_then(|m| m.modified()).ok()
+        .and_then(|t| t.duration_since(UNIX_EPOCH).ok()).map(|d| d.as_millis() as i64);
+    fs::write(folder.join(".date"), taken(app, &link, modified)).map_err(broken)
+}
+
 fn clear_folder(folder: &Path) -> Reply {
     let _ = fs::remove_dir_all(folder);
     fs::create_dir_all(folder).map_err(broken)
@@ -379,7 +476,7 @@ fn state(app: &App, lang: Lang) -> Value {
         // The date is written last: without it the upload is still being handled.
         let date = fs::read_to_string(e.path().join(".date")).ok()?;
         let size = file.metadata().ok()?.len();
-        Some((date.clone(), json!({ "id": id, "name": convert::file_name(&file), "date": date, "size": size, "photo": convert::is_photo(&file) })))
+        Some((date.clone(), json!({ "id": id, "name": convert::file_name(&file), "date": date, "size": size, "photo": convert::is_photo(&file), "local": file.is_symlink() })))
     }).collect();
     files.sort_by(|a, b| a.0.cmp(&b.0));
     let mut results: Vec<(u128, Value)> = fs::read_dir(app.data.join("results")).into_iter().flatten().flatten().filter_map(|e| {
@@ -394,7 +491,10 @@ fn state(app: &App, lang: Lang) -> Value {
     let folder = format!("{}/", app.data.join("results").display());
     let log: Vec<String> = p.log.iter().map(|m| m.text(lang).replace(&folder, "")).collect();
     let failed = matches!(p.status, Some(Status::Finished { ok: 0, cancelled: false, .. }));
+    // Only offered when a folder has been given to the container.
+    let media = fs::read_dir(&app.media).is_ok_and(|d| d.flatten().any(|e| !e.file_name().to_string_lossy().starts_with(['.', '@', '#'])));
     json!({
+        "media": media,
         "files": files.into_iter().map(|f| f.1).collect::<Vec<_>>(),
         "results": results.into_iter().map(|r| r.1).collect::<Vec<_>>(),
         "music": music,
@@ -576,6 +676,22 @@ mod tests {
         assert_eq!(byte_range("bytes=5-", 10), Some((5, 9)));
         assert_eq!(byte_range("bytes=-3", 10), Some((7, 9)));
         assert_eq!(byte_range("bytes=10-", 10), None);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn nothing_outside_the_media_folder_can_be_picked() {
+        let base = std::env::temp_dir().join(format!("momentreel-{}", convert::random_id()));
+        let root = base.join("media");
+        fs::create_dir_all(root.join("holiday")).unwrap();
+        fs::write(base.join("secret.mp4"), "x").unwrap();
+        symlink(&base.join("secret.mp4"), &root.join("way-out.mp4")).unwrap();
+        assert!(inside(&root, "holiday").is_some());
+        assert!(inside(&root, "").is_some());
+        for bad in ["../secret.mp4", "holiday/../../secret.mp4", "/etc/passwd", "way-out.mp4", ".hidden"] {
+            assert_eq!(inside(&root, bad), None, "{bad}");
+        }
+        fs::remove_dir_all(base).unwrap();
     }
 
     #[test]

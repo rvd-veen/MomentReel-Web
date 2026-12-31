@@ -24,7 +24,7 @@ pub struct Music {
 }
 
 /// Picture sizes on offer. The first is the Crystal Ball and the default.
-pub const SIZES: [(u32, u32); 6] = [(480, 480), (720, 720), (1080, 1080), (1280, 720), (1920, 1080), (1080, 1920)];
+pub const SIZES: [(u32, u32); 8] = [(480, 480), (720, 720), (1080, 1080), (1280, 720), (1920, 1080), (1080, 1920), (2560, 1440), (3840, 2160)];
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Quality {

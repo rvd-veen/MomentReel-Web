@@ -10,6 +10,8 @@ services:
       - "8080:8080"
     volumes:
       - ./data:/data
+      # Optional: folders to pick videos, photos and music from, read only.
+      # - /path/to/your/media:/media:ro
     # Intel graphics card; remove these two lines when there is none.
     devices:
       - /dev/dri:/dev/dri

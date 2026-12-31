@@ -42,6 +42,11 @@
   progress { width:100%; height:12px; }
   video { width:100%; max-height:60vh; margin-top:10px; border-radius:10px; background:#000; }
   .error { color:#d93025; }
+  dialog { width:min(600px, calc(100% - 16px)); max-height:90vh; padding:14px; border:1px solid var(--line); border-radius:14px; background:var(--card); color:var(--text); }
+  dialog::backdrop { background:rgba(0,0,0,.5); }
+  #entries label, #entries .open { display:flex; flex:1; align-items:center; gap:10px; min-height:44px; min-width:0; overflow-wrap:anywhere; text-align:left; justify-content:flex-start; }
+  .foot { position:sticky; bottom:-14px; background:var(--card); padding:10px 0; flex-wrap:nowrap; }
+  .foot #cancel { flex:none; }
   [hidden] { display:none !important; }
 </style>
 </head>
@@ -58,6 +63,7 @@
     <label class="button">+ Toevoegen
       <input id="add" type="file" multiple hidden accept="video/*,image/jpeg,image/png,image/webp,image/bmp,.mkv,.avi,.wmv,.3gp">
     </label>
+    <button id="pick" hidden>Kiezen van de server</button>
     <div id="uploading" class="soft" role="status"></div>
     <progress id="upbar" max="100" value="0" hidden></progress>
     <p id="empty" class="soft">Nog niets toegevoegd. Kies video's of foto's (JPG, PNG, WEBP of BMP). Je originelen blijven ongewijzigd.</p>
@@ -77,9 +83,10 @@
     <label class="field">Waarvoor?
       <select id="format">
         <option value="0">Memory ball (480×480)</option><option value="1">Vierkant 720×720</option><option value="2">Vierkant 1080×1080</option>
-        <option value="3">Tv 1280×720</option><option value="4">Tv 1920×1080</option><option value="5">Telefoon 1080×1920</option>
+        <option value="3">Tv 1280×720</option><option value="4">Tv 1920×1080</option><option value="6">Tv 2K 2560×1440</option><option value="7">Tv 4K 3840×2160</option><option value="5">Telefoon 1080×1920</option>
       </select>
     </label>
+    <div id="big" class="soft" hidden>2K en 4K duren langer en geven grote bestanden. Kleiner beeldmateriaal wordt er niet scherper van.</div>
     <label class="field">Kwaliteit
       <select id="quality"><option value="0">Normaal</option><option value="1">Hoog</option><option value="2">Beste</option></select>
     </label>
@@ -91,6 +98,7 @@
     <label class="field">Titel over het eerste beeld <input id="title_on_picture" type="checkbox"></label>
     <div class="row">
       <label class="button">Muziek kiezen <input id="music" type="file" hidden accept="audio/*"></label>
+      <button id="pickmusic" hidden>Muziek van de server</button>
       <span id="musicname" class="soft"></span>
       <button id="nomusic" hidden>Muziek weghalen</button>
     </div>
@@ -124,6 +132,14 @@
     <video id="player" controls playsinline hidden></video>
     <ul id="results"></ul>
   </section>
+  <dialog id="browser" aria-labelledby="browsertitle">
+    <h2 id="browsertitle"></h2>
+    <div class="row"><button id="up">Map omhoog</button><button id="all">Alles kiezen</button><span id="where" class="soft"></span></div>
+    <ul id="entries"></ul>
+    <p id="nothing" class="soft" hidden>Hier staat niets dat je kunt gebruiken.</p>
+    <p id="more" class="soft" hidden>Alleen de eerste 1000 bestanden staan hier.</p>
+    <div class="row foot"><button id="cancel">Annuleren</button><button id="choose" class="main">Toevoegen</button></div>
+  </dialog>
 </main>
 <script>
 const $ = id => document.getElementById(id);
@@ -137,7 +153,8 @@ const EN = {
   "Nog niets toegevoegd. Kies video's of foto's (JPG, PNG, WEBP of BMP). Je originelen blijven ongewijzigd.": 'Nothing added yet. Choose videos or photos (JPG, PNG, WEBP or BMP). Your originals stay unchanged.',
   'Sorteren': 'Sort', 'Sorteren…': 'Sort…', 'Oudste eerst': 'Oldest first', 'Nieuwste eerst': 'Newest first', 'Op naam': 'By name', 'Lijst legen': 'Clear list',
   '2. Instellingen': '2. Settings', 'Waarvoor?': 'What is it for?', 'Vierkant 720×720': 'Square 720×720', 'Vierkant 1080×1080': 'Square 1080×1080',
-  'Tv 1280×720': 'TV 1280×720', 'Tv 1920×1080': 'TV 1920×1080', 'Telefoon 1080×1920': 'Phone 1080×1920',
+  'Tv 1280×720': 'TV 1280×720', 'Tv 1920×1080': 'TV 1920×1080', 'Tv 2K 2560×1440': 'TV 2K 2560×1440', 'Tv 4K 3840×2160': 'TV 4K 3840×2160',
+  '2K en 4K duren langer en geven grote bestanden. Kleiner beeldmateriaal wordt er niet scherper van.': '2K and 4K take longer and make large files. Smaller material does not get sharper.', 'Telefoon 1080×1920': 'Phone 1080×1920',
   'Kwaliteit': 'Quality', 'Normaal': 'Normal', 'Hoog': 'High', 'Beste': 'Best',
   'Samenvoegen tot één video': 'Join into one video', 'Beeld vullen (randen wegsnijden)': 'Fill the screen (crop edges)', 'Zachte overgangen': 'Soft transitions',
   'Seconden per foto': 'Seconds per photo', 'Titel aan het begin': 'Title at the start', 'niet verplicht': 'optional', 'Titel over het eerste beeld': 'Title over the first picture',
@@ -152,7 +169,12 @@ const EN = {
   'Bezig…': 'Working…', 'Je mag deze pagina sluiten; de server werkt door.': 'You may close this page; the server keeps working.',
   'Wacht tot het uploaden klaar is.': 'Wait until the upload is done.', 'Voeg eerst een video of foto toe.': 'First add a video or photo.',
   'Dat lukte niet': 'That did not work', 'Uploaden lukte niet': 'Upload failed', 'Uploaden': 'Uploading', 'Geen verbinding tijdens het uploaden.': 'Connection lost during the upload.',
-  'Geen verbinding met de server.': 'No connection to the server.'
+  'Geen verbinding met de server.': 'No connection to the server.',
+  'Kiezen van de server': 'Choose from the server', 'Muziek van de server': 'Music from the server', 'Map omhoog': 'Up one folder',
+  'Alles kiezen': 'Select all', 'Annuleren': 'Cancel', 'Toevoegen': 'Add', 'Hier staat niets dat je kunt gebruiken.': 'There is nothing here that you can use.',
+  'Alleen de eerste 1000 bestanden staan hier.': 'Only the first 1000 files are shown.', "Video's en foto's op de server": 'Videos and photos on the server',
+  'Muziek op de server': 'Music on the server', 'op de server': 'on the server',
+  'Lijst legen? Geüploade kopieën worden van de server verwijderd. Bestanden in je eigen mappen blijven staan.': 'Clear the list? Uploaded copies are removed from the server. Files in your own folders stay.'
 };
 let lang = 'nl';
 try { lang = localStorage.getItem('momentreel-lang') || (/^nl\b/i.test(navigator.language) ? 'nl' : 'en'); } catch (e) {}
@@ -249,7 +271,7 @@ function draw(force) {
       const f = files.get(id);
       const img = document.createElement('img');
       img.src = '/api/thumb?id=' + id; img.alt = ''; img.loading = 'lazy';
-      return row(img, named(f.name, f.date.slice(8, 10) + '-' + f.date.slice(5, 7) + '-' + f.date.slice(0, 4) + ' · ' + size(f.size)),
+      return row(img, named(f.name, f.date.slice(8, 10) + '-' + f.date.slice(5, 7) + '-' + f.date.slice(0, 4) + ' · ' + size(f.size) + (f.local ? ' · ' + T('op de server') : '')),
         button('↑', T('Eerder in de video'), () => move(i, -1), i === 0),
         button('↓', T('Later in de video'), () => move(i, 1), i === order.length - 1),
         button('✕', T('Verwijderen'), () => act('/api/delete?id=' + id), running));
@@ -270,12 +292,16 @@ function draw(force) {
   $('total').textContent = order.length + (lang === 'en' ? (order.length === 1 ? ' file, ' : ' files, together ')
     : order.length === 1 ? ' bestand, ' : ' bestanden, samen ') + size(state.files.reduce((n, f) => n + f.size, 0));
   $('musicname').textContent = state.music || T('Geen muziek');
+  $('pick').hidden = $('pickmusic').hidden = !state.media;
+  $('pick').disabled = running || uploading;
+  $('pickmusic').disabled = running;
   $('nomusic').hidden = !state.music;
   $('volumes').hidden = !state.music;
   $('empty').hidden = !!order.length || uploading;
   if (!uploading) $('upbar').hidden = true;
   // Only offer what has an effect.
   const combine = $('combine').checked;
+  $('big').hidden = Number($('format').value) < 6;
   $('title').disabled = !combine;
   $('title_on_picture').disabled = !combine || !$('title').value.trim();
   $('secondsrow').hidden = !state.files.some(f => f.photo);
@@ -338,7 +364,7 @@ $('music').onchange = async () => {
   $('uploading').textContent = ''; await refresh();
 };
 $('nomusic').onclick = () => act('/api/remove-music');
-$('clear').onclick = () => { if (confirm(T('Alle geüploade bestanden van de server verwijderen? Je eigen originelen blijven.'))) act('/api/clear'); };
+$('clear').onclick = () => { if (confirm(T('Lijst legen? Geüploade kopieën worden van de server verwijderd. Bestanden in je eigen mappen blijven staan.'))) act('/api/clear'); };
 $('sort').onchange = () => {
   const by = $('sort').value;
   $('sort').value = '';
@@ -362,6 +388,69 @@ $('lang').onchange = () => {
   try { localStorage.setItem('momentreel-lang', lang); } catch (e) {}
   $('error').textContent = '';
   translate(); refresh().then(() => draw(true));
+};
+// Picking files that are already on the server.
+let folder = '', music = false, chosen = new Set();
+const join = name => folder ? folder + '/' + name : name;
+function count() {
+  $('choose').textContent = T('Toevoegen') + (chosen.size ? ' (' + chosen.size + ')' : '');
+  $('choose').disabled = !chosen.size;
+}
+async function open(dir) {
+  let listing;
+  try {
+    const reply = await fetch(api('/api/browse?kind=' + (music ? 'music' : 'media') + '&dir=' + encodeURIComponent(dir)));
+    listing = await reply.json();
+    if (!reply.ok) throw new Error(listing.error);
+  } catch (e) {
+    $('browser').close(); $('error').textContent = e.message; return;
+  }
+  folder = dir; chosen.clear(); count();
+  $('where').textContent = '/' + dir;
+  $('up').disabled = !dir;
+  $('all').hidden = music || !listing.files.length;
+  $('nothing').hidden = !!(listing.folders.length || listing.files.length);
+  $('more').hidden = !listing.more;
+  $('entries').replaceChildren(...listing.folders.map(name => {
+    const b = button('📁 ' + name, name, () => open(join(name)));
+    b.className = 'open';
+    return row(b);
+  }), ...listing.files.map(f => {
+    const box = document.createElement('input');
+    box.type = music ? 'radio' : 'checkbox'; box.name = 'entry';
+    box.onchange = () => {
+      if (music) chosen.clear();
+      if (box.checked) chosen.add(join(f.name)); else chosen.delete(join(f.name));
+      count();
+    };
+    const label = document.createElement('label');
+    label.append(box, named(f.name, size(f.size)));
+    label.lastChild.style.flex = '1';
+    return row(label);
+  }));
+}
+function browse(forMusic) {
+  music = forMusic; $('error').textContent = '';
+  $('browsertitle').textContent = T(music ? 'Muziek op de server' : "Video's en foto's op de server");
+  $('browser').showModal();
+  open('');
+}
+$('pick').onclick = () => browse(false);
+$('pickmusic').onclick = () => browse(true);
+$('up').onclick = () => open(folder.split('/').slice(0, -1).join('/'));
+$('all').onclick = () => { for (const box of $('entries').querySelectorAll('input:not(:checked)')) box.click(); };
+$('cancel').onclick = () => $('browser').close();
+$('choose').onclick = async () => {
+  const paths = [...chosen], problems = [];
+  $('browser').close();
+  uploading = true; draw();
+  for (const [i, path] of paths.entries()) {
+    $('uploading').textContent = T('Toevoegen') + ': ' + (i + 1) + '/' + paths.length;
+    try { await send((music ? '/api/add-music?path=' : '/api/add?path=') + encodeURIComponent(path)); }
+    catch (e) { problems.push(path + ': ' + e.message); }
+  }
+  uploading = false; $('uploading').textContent = ''; $('error').textContent = problems.join(' ');
+  await refresh(); draw();
 };
 restore();
 translate();

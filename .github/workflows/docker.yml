@@ -16,6 +16,8 @@ jobs:
         run: |
           docker run -d --name mr -p 8080:8080 momentreel-web:test
           sleep 5
+          # Without a media folder the page does not offer to pick from the server.
+          curl -fsS http://localhost:8080/api/state | jq -e '.media == false'
           docker run --rm -v "$PWD:/w" --entrypoint /usr/lib/jellyfin-ffmpeg/ffmpeg momentreel-web:test -v error -y -f lavfi -i testsrc=s=640x360:d=2 -f lavfi -i sine=d=2 -shortest /w/a.mp4
           curl -fsS -H 'X-MomentReel: 1' --data-binary @a.mp4 'http://localhost:8080/api/upload?name=a.mp4'
           id=$(curl -fsS http://localhost:8080/api/state | jq -r '.files[0].id')
