@@ -34,8 +34,8 @@
   #results .name { flex-basis:100%; }
   li button, li .button { padding:6px 10px; }
   @media (max-width:480px) { #files li { flex-wrap:wrap; justify-content:flex-end; } #files .name { flex-basis:calc(100% - 62px); } }
-  label.field { display:flex; justify-content:space-between; align-items:center; gap:10px; margin:4px 0; min-height:44px; }
-  label.field:has(input:disabled) { opacity:.45; }
+  .field { display:flex; justify-content:space-between; align-items:center; gap:10px; margin:4px 0; min-height:44px; }
+  .field:has(input:disabled) { opacity:.45; }
   input[type=checkbox] { width:22px; height:22px; flex:none; }
   input[type=text] { flex:1; min-width:0; }
   input[type=number] { width:80px; }
@@ -55,13 +55,45 @@
   #files { max-height:65vh; overflow-y:auto; }
   .foot #cancel { flex:none; }
   [hidden] { display:none !important; }
+  button, .button, select, input[type=text], input[type=number], input[type=search] { border-radius:8px; padding:7px 12px; font-size:15px; }
+  button, .button { min-height:40px; min-width:40px; }
+  section { border-radius:10px; }
+  .main { padding:9px 12px; }
+  .devices { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:6px; }
+  .devices button { flex-direction:column; gap:4px; padding:8px 2px; font-size:13px; line-height:1.15; }
+  .devices svg { width:20px; height:20px; fill:none; stroke:currentColor; stroke-width:1.6; }
+  .devices button[aria-pressed=true] { border-color:var(--accent); box-shadow:inset 0 0 0 1px var(--accent); color:var(--accent); font-weight:600; }
+  .seg { display:flex; gap:2px; padding:2px; border-radius:9px; background:var(--line); }
+  .seg button { border:0; background:transparent; min-height:36px; padding:4px 12px; font-size:14px; }
+  .seg button[aria-pressed=true] { background:var(--card); font-weight:600; box-shadow:0 1px 2px rgba(0,0,0,.25); }
+  .seg button:disabled { opacity:.45; }
+  .advice { margin:8px 0; padding:8px 10px; border-radius:8px; background:color-mix(in srgb, var(--accent) 10%, var(--card)); }
+  .advice strong { display:block; font-size:15px; }
+  .two { display:flex; gap:8px; }
+  .two > * { flex:1; }
+  .two .main { width:auto; }
+  header button, header select { flex:none; }
+  @media (max-width:480px) { header { gap:8px; } header img { width:36px; height:36px; } header p { display:none; } h1 { font-size:19px; } header button { padding:7px 8px; } }
+  #confirm { height:fit-content; width:min(440px, calc(100% - 16px)); }
+  #confirm dl { display:grid; grid-template-columns:auto 1fr; gap:0 12px; margin:0; overflow-y:auto; }
+  #confirm dt, #confirm dd { margin:0; padding:6px 0; border-bottom:1px solid var(--line); }
+  #confirm dt { color:var(--soft); }
+  #confirm dd { text-align:right; font-weight:600; overflow-wrap:anywhere; }
+  @media (pointer:fine) { button, .button { min-height:32px; min-width:32px; font-size:14px; padding:5px 12px; } select, input[type=text], input[type=number], input[type=search] { font-size:14px; padding:5px 10px; } .seg button { min-height:28px; } .field { min-height:34px; } body { font-size:15px; } }
+  @media (min-width:900px) {
+    main { max-width:1100px; display:grid; grid-template-columns:minmax(0,1fr) 360px; column-gap:12px; align-items:start; }
+    header { grid-column:1 / -1; }
+    main > section { grid-column:1; }
+    main > #setup { grid-column:2; grid-row:2 / span 3; position:sticky; top:12px; max-height:calc(100vh - 24px); overflow-y:auto; }
+  }
 </style>
 </head>
 <body>
 <main>
   <header>
     <img src="/icon.svg" alt="">
-    <div style="flex:1"><h1>MomentReel</h1><p class="soft">Van je video's en foto's één filmpje</p></div>
+    <div style="flex:1; min-width:0"><h1>MomentReel</h1><p class="soft">Van je video's en foto's één filmpje</p></div>
+    <button id="new">Nieuwe video</button>
     <select id="lang" aria-label="Taal / Language"><option value="nl">NL</option><option value="en">EN</option></select>
   </header>
 
@@ -85,22 +117,29 @@
     <ul id="files"></ul>
   </section>
 
-  <section>
-    <h2>2. Instellingen</h2>
-    <label class="field">Waarvoor?
+  <section id="setup">
+    <h2>2. Waarvoor?</h2>
+    <div class="devices">
+      <button type="button" data-device="0" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="11" r="8"/><path d="M7 21h10"/></svg><span>Memory ball</span></button>
+      <button type="button" data-device="1" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="12" rx="1.5"/><path d="M8 21h8"/></svg><span>Tv</span></button>
+      <button type="button" data-device="2" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="7" y="3" width="10" height="18" rx="2"/><path d="M11 18h2"/></svg><span>Mobiel</span></button>
+      <button type="button" data-device="3" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 8h14M5 16h14"/><circle cx="9" cy="8" r="2"/><circle cx="15" cy="16" r="2"/></svg><span>Anders</span></button>
+    </div>
+    <input id="device" type="hidden" value="0">
+    <div class="advice"><strong id="advicetext"></strong><span id="advicewhy" class="soft"></span> <button type="button" id="useadvice" hidden>Kies dit</button></div>
+    <label class="field" id="formatrow">Formaat
       <select id="format">
         <option value="0">Memory ball (480×480)</option><option value="1">Vierkant 720×720</option><option value="2">Vierkant 1080×1080</option>
         <option value="3">Tv 1280×720</option><option value="4">Tv 1920×1080</option><option value="6">Tv 2K 2560×1440</option><option value="7">Tv 4K 3840×2160</option><option value="5">Telefoon 1080×1920</option>
       </select>
     </label>
-    <div id="advice" class="soft" hidden><span id="advicetext"></span> <button type="button" id="useadvice">Kies dit</button></div>
     <div id="big" class="soft" hidden>2K en 4K duren langer en geven grote bestanden. Kleiner beeldmateriaal wordt er niet scherper van.</div>
-    <label class="field">Kwaliteit
+    <label class="field" id="qualityrow">Kwaliteit
       <select id="quality"><option value="0">Normaal</option><option value="1">Hoog</option><option value="2">Beste</option></select>
     </label>
+    <div class="field">Beeld <input id="fill" type="checkbox" hidden><span class="seg" data-for="fill"><button type="button" data-value="0">Alles zien</button><button type="button" data-value="1">Vullen</button></span></div>
+    <div class="field">Overgang <input id="fade" type="checkbox" hidden><span class="seg" data-for="fade"><button type="button" data-value="0">Geen</button><button type="button" data-value="1">Rustig</button></span></div>
     <label class="field">Samenvoegen tot één video <input id="combine" type="checkbox" checked></label>
-    <label class="field">Beeld vullen (randen wegsnijden) <input id="fill" type="checkbox"></label>
-    <label class="field">Zachte overgangen <input id="fade" type="checkbox"></label>
     <label class="field" id="secondsrow">Seconden per foto <input id="seconds" type="number" min="1" max="60" value="4"></label>
     <label class="field">Titel aan het begin <input id="title" type="text" maxlength="40" placeholder="niet verplicht"></label>
     <label class="field">Titel over het eerste beeld <input id="title_on_picture" type="checkbox"></label>
@@ -124,7 +163,8 @@
 
   <section>
     <h2>3. Maken</h2>
-    <button id="make" class="main" disabled>Maak video</button>
+    <div class="two"><button id="demo" disabled>Korte demo</button><button id="make" class="main" disabled>Maak video…</button></div>
+    <video id="demoplayer" controls playsinline hidden></video>
     <div id="hint" class="soft" style="margin-top:8px"></div>
     <div id="job" hidden style="margin-top:12px">
       <progress id="bar" max="1" value="0"></progress>
@@ -144,9 +184,15 @@
     <video id="player" controls playsinline hidden></video>
     <ul id="results"></ul>
   </section>
+  <dialog id="confirm" aria-labelledby="confirmtitle">
+    <h2 id="confirmtitle">Klopt dit?</h2>
+    <dl id="summary"></dl>
+    <div class="two"><button id="change">Aanpassen</button><button id="agree" class="main">Akkoord, maak video</button></div>
+  </dialog>
   <dialog id="browser" aria-labelledby="browsertitle">
     <h2 id="browsertitle"></h2>
     <div class="row"><button id="up">Map omhoog</button><span id="where" class="soft"></span></div>
+    <span class="seg" id="kinds"><button type="button" data-kind="media">Alles</button><button type="button" data-kind="video">Alleen video's</button><button type="button" data-kind="photo">Alleen foto's</button></span>
     <input id="search" type="search" placeholder="Zoeken, ook in submappen" aria-label="Zoeken, ook in submappen">
     <div class="row">
       <select id="order" aria-label="Sorteren"><option value="name">Op naam</option><option value="new">Nieuwste eerst</option><option value="old">Oudste eerst</option></select>
@@ -165,7 +211,7 @@
 </main>
 <script>
 const $ = id => document.getElementById(id);
-const settings = ['format','quality','combine','fill','fade','seconds','title','title_on_picture','music_volume','video_volume','card','load'];
+const settings = ['device','format','quality','combine','fill','fade','seconds','title','title_on_picture','music_volume','video_volume','card','load'];
 let order = [], files = new Map(), state = null, uploading = false, timer, shown = '', wasRunning = false;
 
 // The page is written in Dutch; this is the English for each of its texts.
@@ -187,7 +233,13 @@ const EN = {
   'Half gebruikt de helft van de processorkernen, rustig een kwart. De videokaart valt hier niet onder.': 'Half uses half of the processor cores, calm a quarter. The graphics card is not limited by this.',
   'Sneller maken met de videokaart': 'Faster with the graphics card',
   'Lukt de videokaart niet, dan doet de processor het. Speelt de memory ball het resultaat niet af, zet dit dan uit.': 'If the graphics card fails, the processor does it. If your memory ball cannot play the result, turn this off.',
-  '3. Maken': '3. Make', 'Maak video': 'Make video', 'Overslaan': 'Skip', 'Alles overslaan': 'Skip all', 'Stoppen': 'Stop', 'Meldingen': 'Messages',
+  '3. Maken': '3. Make', 'Maak video': 'Make video', 'Maak video…': 'Make video…', 'Korte demo': 'Short demo', 'Nieuwe video': 'New video',
+  '2. Waarvoor?': '2. What is it for?', 'Tv': 'TV', 'Mobiel': 'Mobile', 'Anders': 'Other', 'Formaat': 'Size', 'Beeld': 'Picture', 'Alles zien': 'Show all', 'Vullen': 'Fill', 'Overgang': 'Transition', 'Geen': 'None', 'Rustig': 'Gentle',
+  'Klopt dit?': 'Is this right?', 'Aanpassen': 'Change', 'Akkoord, maak video': 'Yes, make video', 'Alles': 'All', "Alleen video's": 'Videos only', "Alleen foto's": 'Photos only',
+  'Vast formaat: 480 × 480': 'Fixed size: 480 × 480', 'Meer pixels kan de bol niet tonen.': 'The ball cannot show more pixels.', 'Aanbevolen': 'Advised', 'Voeg bestanden toe voor een advies.': 'Add files to get advice.',
+  'Past bij de scherpte van je bestanden.': 'Matches the sharpness of your files.', 'Je beelden zijn vooral staand; op een liggend scherm komen er balken.': 'Your files are mostly upright; a wide screen shows bars.', 'Je beelden zijn vooral liggend; op een staand scherm komen er balken.': 'Your files are mostly wide; an upright screen shows bars.',
+  'Bestanden': 'Files', 'alles in één video': 'all in one video', "losse video's": 'separate videos', 'Titel': 'Title', 'Muziek': 'Music', 'Per foto': 'Per photo', 'Belasting': 'Load',
+  'Opnieuw beginnen? De lijst, titel en muziek worden gewist. Gemaakte video’s en je eigen originelen blijven staan.': 'Start again? The list, title and music are cleared. Made videos and your own originals stay.', 'Overslaan': 'Skip', 'Alles overslaan': 'Skip all', 'Stoppen': 'Stop', 'Meldingen': 'Messages',
   '4. Downloaden': '4. Download', 'Download': 'Download',
   'Eerder in de video': 'Earlier in the video', 'Later in de video': 'Later in the video', 'Verwijderen': 'Remove', 'Afspelen': 'Play',
   'Deze gemaakte video verwijderen?': 'Delete this video?',
@@ -240,6 +292,8 @@ function restore() {
     const saved = JSON.parse(localStorage.getItem('momentreel'));
     order = saved.order || [];
     for (const [id, v] of Object.entries(saved.values)) if (settings.includes(id)) $(id)[$(id).type === 'checkbox' ? 'checked' : 'value'] = v;
+    if (saved.values.device === undefined) $('device').value = { 0: 0, 3: 1, 4: 1, 6: 1, 7: 1, 5: 2 }[$('format').value] ?? 3;
+    picked = true;
   } catch (e) {}
 }
 
@@ -328,19 +382,22 @@ function draw(force) {
   if (!uploading) $('upbar').hidden = true;
   // Only offer what has an effect.
   const combine = $('combine').checked;
-  $('big').hidden = Number($('format').value) < 6;
-  const best = state.advice == null ? null : $('format').querySelector(`option[value="${state.advice}"]`);
-  $('advice').hidden = !best;
-  if (best) {
-    $('advicetext').textContent = T('Past bij je bestanden') + ': ' + best.textContent + '.' + ($('format').value === '0' ? ' ' + T('Voor je memory ball blijft 480 × 480 het beste.') : '');
-    $('useadvice').hidden = $('format').value === String(state.advice);
-  }
+  devices();
   $('title').disabled = !combine;
   $('title_on_picture').disabled = !combine || !$('title').value.trim();
   $('secondsrow').hidden = !state.files.some(f => f.photo);
   $('make').disabled = running || uploading || !order.length;
   $('make').textContent = running ? T('Bezig…') : !combine && order.length > 1
-    ? (lang === 'en' ? `Make ${order.length} videos` : `Maak ${order.length} video's`) : T('Maak video');
+    ? (lang === 'en' ? `Make ${order.length} videos…` : `Maak ${order.length} video's…`) : T('Maak video…');
+  $('demo').disabled = $('make').disabled;
+  $('new').disabled = running || uploading;
+  if (state.demo && state.demo !== demoShown) {
+    demoShown = state.demo;
+    $('demoplayer').src = '/api/demo?v=' + encodeURIComponent(state.demo);
+    $('demoplayer').hidden = false;
+    $('demoplayer').scrollIntoView({ block: 'nearest' });
+  }
+  if (!state.demo) { demoShown = ''; $('demoplayer').hidden = true; $('demoplayer').removeAttribute('src'); }
   $('hint').textContent = running ? T('Je mag deze pagina sluiten; de server werkt door.')
     : uploading ? T('Wacht tot het uploaden klaar is.') : !order.length ? T('Voeg eerst een video of foto toe.') : '';
   const j = state.job;
@@ -357,6 +414,54 @@ function draw(force) {
   }
   if (wasRunning && !running && j.failed) $('details').open = true;
   wasRunning = running;
+}
+
+// The sizes that make sense per device, and what is filled in when it is chosen.
+const SIZES_FOR = [['0'], ['3', '4', '6', '7'], ['5', '2', '3'], ['0', '1', '2', '3', '4', '6', '7', '5']];
+const PRESETS = [
+  { format: '0', quality: '0', fill: false, fade: false, seconds: '4' },
+  { format: '4', quality: '1', fill: false, fade: true, seconds: '5' },
+  { format: '5', quality: '0', fill: false, fade: false, seconds: '3' },
+  { format: '4', quality: '0', fill: false, fade: false, seconds: '4' }
+];
+let picked = false, demoShown = '';
+const device = () => Number($('device').value);
+// The size the files call for on the chosen device; null when there is nothing to say.
+function advised() {
+  const d = device(), a = state && state.advice != null ? String(state.advice) : null;
+  if (d === 0 || a === null) return null;
+  if (d === 1) return a === '5' ? '4' : a;
+  if (d === 2) return '5';
+  return a;
+}
+function devices() {
+  const d = device(), format = $('format');
+  for (const b of document.querySelectorAll('[data-device]')) b.setAttribute('aria-pressed', Number(b.dataset.device) === d);
+  for (const o of format.options) o.hidden = o.disabled = !SIZES_FOR[d].includes(o.value);
+  const best = advised();
+  if (best !== null && !picked && d !== 3) format.value = best;
+  if (!SIZES_FOR[d].includes(format.value)) format.value = PRESETS[d].format;
+  $('formatrow').hidden = $('qualityrow').hidden = d === 0;
+  $('big').hidden = Number(format.value) < 6;
+  const upright = state.advice === 5;
+  let text = T('Vast formaat: 480 × 480'), why = T('Meer pixels kan de bol niet tonen.');
+  if (d !== 0) {
+    text = best === null ? T('Voeg bestanden toe voor een advies.') : T('Aanbevolen') + ': ' + format.querySelector(`option[value="${best}"]`).textContent;
+    why = best === null ? '' : d === 1 && upright ? T('Je beelden zijn vooral staand; op een liggend scherm komen er balken.')
+      : d === 2 && !upright ? T('Je beelden zijn vooral liggend; op een staand scherm komen er balken.') : T('Past bij de scherpte van je bestanden.');
+  }
+  $('advicetext').textContent = text;
+  $('advicewhy').textContent = why;
+  $('useadvice').hidden = best === null || format.value === best;
+  for (const seg of document.querySelectorAll('.seg[data-for]')) {
+    const on = $(seg.dataset.for).checked;
+    for (const b of seg.children) b.setAttribute('aria-pressed', (b.dataset.value === '1') === on);
+  }
+}
+function preset(d) {
+  $('device').value = d;
+  picked = false;
+  for (const [id, v] of Object.entries(PRESETS[d])) $(id)[typeof v === 'boolean' ? 'checked' : 'value'] = v;
 }
 
 async function refresh() {
@@ -406,17 +511,52 @@ $('sort').onchange = () => {
     : (by === 'old' ? 1 : -1) * files.get(a).date.localeCompare(files.get(b).date));
   remember(); draw(true);
 };
-$('make').onclick = () => {
-  const wanted = { ids: order };
+function start(demo) {
+  const wanted = { ids: order, demo };
   for (const id of settings) wanted[id] = $(id).type === 'checkbox' ? $(id).checked : $(id).value;
   for (const id of ['format','quality','seconds','music_volume','video_volume','load']) wanted[id] = Number(wanted[id]);
-  $('make').disabled = true;
+  $('make').disabled = $('demo').disabled = true;
   act('/api/make', JSON.stringify(wanted));
+}
+function summary() {
+  const chosenText = id => $(id).selectedOptions[0].textContent;
+  const rows = [
+    [T('Waarvoor?'), document.querySelector('[data-device][aria-pressed=true] span').textContent],
+    [T('Formaat'), chosenText('format')],
+    [T('Kwaliteit'), chosenText('quality')],
+    [T('Beeld'), T($('fill').checked ? 'Vullen' : 'Alles zien')],
+    [T('Overgang'), T($('fade').checked ? 'Rustig' : 'Geen')]
+  ];
+  if (state.files.some(f => f.photo)) rows.push([T('Per foto'), $('seconds').value + ' sec']);
+  rows.push([T('Titel'), ($('combine').checked && $('title').value.trim()) || T('Geen')],
+    [T('Muziek'), state.music || T('Geen')],
+    [T('Bestanden'), order.length + ', ' + T($('combine').checked || order.length === 1 ? 'alles in één video' : "losse video's")],
+    [T('Belasting'), chosenText('load')]);
+  $('summary').replaceChildren(...rows.flatMap(([name, value]) => {
+    const dt = document.createElement('dt'), dd = document.createElement('dd');
+    dt.textContent = name; dd.textContent = value; return [dt, dd];
+  }));
+}
+$('make').onclick = () => { summary(); $('confirm').showModal(); };
+$('change').onclick = () => $('confirm').close();
+$('agree').onclick = () => { $('confirm').close(); start(false); };
+$('demo').onclick = () => start(true);
+for (const b of document.querySelectorAll('[data-device]')) b.onclick = () => { preset(Number(b.dataset.device)); remember(); draw(); };
+for (const seg of document.querySelectorAll('.seg[data-for]'))
+  for (const b of seg.children) b.onclick = () => { $(seg.dataset.for).checked = b.dataset.value === '1'; remember(); draw(); };
+$('new').onclick = async () => {
+  if (order.length && !confirm(T('Opnieuw beginnen? De lijst, titel en muziek worden gewist. Gemaakte video’s en je eigen originelen blijven staan.'))) return;
+  preset(0);
+  for (const [id, v] of Object.entries({ title: '', music_volume: '40', video_volume: '100' })) $(id).value = v;
+  $('combine').checked = true; $('title_on_picture').checked = false;
+  order = []; $('player').hidden = true; $('player').removeAttribute('src');
+  remember(); await act('/api/new'); draw(true);
+  scrollTo(0, 0);
 };
 $('stop').onclick = () => act('/api/stop');
 for (const b of document.querySelectorAll('[data-answer]')) b.onclick = () => act('/api/answer?a=' + b.dataset.answer);
-for (const id of settings) $(id).oninput = () => { remember(); draw(); };
-$('useadvice').onclick = () => { $('format').value = String(state.advice); remember(); draw(); };
+for (const id of settings) $(id).oninput = () => { if (id === 'format') picked = true; remember(); draw(); };
+$('useadvice').onclick = () => { picked = false; $('format').value = advised(); remember(); draw(); };
 $('lang').onchange = () => {
   lang = $('lang').value;
   try { localStorage.setItem('momentreel-lang', lang); } catch (e) {}
@@ -425,7 +565,7 @@ $('lang').onchange = () => {
 };
 // Picking files that are already on the server. The choice stays while you move around.
 const PAGE_SIZE = 100;
-let folder = '', music = false, listing = { folders: [], files: [] }, limit = PAGE_SIZE, asked = 0, typing;
+let folder = '', music = false, kind = 'media', listing = { folders: [], files: [] }, limit = PAGE_SIZE, asked = 0, typing;
 const chosen = new Set();
 const join = name => folder ? folder + '/' + name : name;
 function count() {
@@ -478,7 +618,7 @@ async function open(dir) {
   $('found').textContent = T('Zoeken…');
   let answer;
   try {
-    const reply = await fetch(api('/api/browse?kind=' + (music ? 'music' : 'media') + '&dir=' + encodeURIComponent(dir) + '&q=' + encodeURIComponent(search)));
+    const reply = await fetch(api('/api/browse?kind=' + (music ? 'music' : kind) + '&dir=' + encodeURIComponent(dir) + '&q=' + encodeURIComponent(search)));
     answer = await reply.json();
     if (!reply.ok) throw new Error(answer.error);
   } catch (e) {
@@ -494,10 +634,17 @@ async function open(dir) {
 function browse(forMusic) {
   music = forMusic; chosen.clear(); $('error').textContent = ''; $('search').value = '';
   listing = { folders: [], files: [] }; list(); count();
+  $('kinds').hidden = music;
+  kinds();
   $('browsertitle').textContent = T(music ? 'Muziek op de server' : "Video's en foto's op de server");
   $('browser').showModal();
   open('');
 }
+function kinds() {
+  for (const b of $('kinds').children) b.setAttribute('aria-pressed', b.dataset.kind === kind);
+}
+// Another filter starts a new choice, so nothing that is out of sight gets added.
+for (const b of $('kinds').children) b.onclick = () => { kind = b.dataset.kind; chosen.clear(); kinds(); open(folder); };
 $('pick').onclick = () => browse(false);
 $('pickmusic').onclick = () => browse(true);
 $('up').onclick = () => { $('search').value = ''; open(folder.split('/').slice(0, -1).join('/')); };

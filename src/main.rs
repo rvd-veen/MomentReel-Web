@@ -32,6 +32,8 @@ struct Progress {
     log: Vec<Msg>,
     /// A file failed and the user has to choose what happens.
     question: Option<(Msg, Sender<Answer>)>,
+    /// The short demo, once it has been made.
+    demo: Option<PathBuf>,
 }
 
 struct App {
@@ -215,13 +217,17 @@ fn handle(app: &Arc<App>, mut request: Request) {
             let body = state(app, lang).to_string();
             text(request, 200, "application/json", body);
         }
-        (Method::Get, "/api/browse") => match browse(app, &query(&url, "dir"), query(&url, "kind") == "music", &query(&url, "q")) {
+        (Method::Get, "/api/browse") => match browse(app, &query(&url, "dir"), Kind::from(&query(&url, "kind")), &query(&url, "q")) {
             Ok(body) => text(request, 200, "application/json", body.to_string()),
             Err((code, nl, en)) => text(request, code, "application/json", json!({ "error": pick(lang, &nl, &en) }).to_string()),
         },
         (Method::Get, "/api/thumb") => thumb(app, request, &query(&url, "id")),
         (Method::Get, "/api/preview") => preview(app, request, &query(&url, "path")),
         (Method::Get, "/api/download") => download(app, request, &query(&url, "name"), query(&url, "inline") == "1"),
+        (Method::Get, "/api/demo") => {
+            let demo = app.progress.lock().unwrap().demo.clone();
+            send_video(request, demo, "demo.mp4", true);
+        }
         (Method::Post, _) => {
             // Other websites cannot send this header without permission, which is never given.
             if !request.headers().iter().any(|h| h.field.equiv("X-MomentReel")) {
@@ -321,6 +327,14 @@ fn post(app: &Arc<App>, request: &mut Request, path: &str, url: &str) -> Reply {
             clear_folder(&app.data.join("uploads"))?;
             clear_folder(&app.data.join("music"))
         }
+        // A fresh start: the list, the music and the report of the last video. Made videos stay.
+        "/api/new" => {
+            idle(app)?;
+            clear_folder(&app.data.join("uploads"))?;
+            clear_folder(&app.data.join("music"))?;
+            *app.progress.lock().unwrap() = Progress::default();
+            Ok(())
+        }
         "/api/delete-result" => {
             let file = result_file(app, &query(url, "name")).ok_or_else(|| wrong("Onbekend bestand.", "Unknown file."))?;
             fs::remove_file(file).map_err(broken)
@@ -395,9 +409,38 @@ struct Found {
     more: bool,
 }
 
+/// What the chooser shows.
+#[derive(Clone, Copy, PartialEq)]
+enum Kind {
+    Media,
+    Videos,
+    Photos,
+    Music,
+}
+
+impl Kind {
+    fn from(word: &str) -> Kind {
+        match word {
+            "video" => Kind::Videos,
+            "photo" => Kind::Photos,
+            "music" => Kind::Music,
+            _ => Kind::Media,
+        }
+    }
+
+    fn takes(self, file: &Path) -> bool {
+        match self {
+            Kind::Media => convert::is_video(file) || convert::is_photo(file),
+            Kind::Videos => convert::is_video(file),
+            Kind::Photos => convert::is_photo(file),
+            Kind::Music => is_music(file),
+        }
+    }
+}
+
 /// The folders and usable files of a folder. With search words, the files of that folder and
 /// everything below it whose path has all the words.
-fn look(root: &Path, dir: &str, music: bool, search: &str) -> Option<Found> {
+fn look(root: &Path, dir: &str, kind: Kind, search: &str) -> Option<Found> {
     let root = root.canonicalize().ok()?;
     let start = inside(&root, dir).filter(|p| p.is_dir())?;
     let words: Vec<String> = search.split_whitespace().map(str::to_lowercase).collect();
@@ -429,7 +472,7 @@ fn look(root: &Path, dir: &str, music: bool, search: &str) -> Option<Found> {
                 } else if depth < 12 {
                     todo.push((real, format!("{shown}/"), depth + 1));
                 }
-            } else if (if music { is_music(&real) } else { convert::is_video(&real) || convert::is_photo(&real) })
+            } else if kind.takes(&real)
                 && words.iter().all(|w| shown.to_lowercase().contains(w))
             {
                 let time = meta.modified().ok().and_then(|t| t.duration_since(UNIX_EPOCH).ok()).map_or(0, |d| d.as_secs());
@@ -442,8 +485,8 @@ fn look(root: &Path, dir: &str, music: bool, search: &str) -> Option<Found> {
     Some(found)
 }
 
-fn browse(app: &App, dir: &str, music: bool, search: &str) -> Result<Value, Fail> {
-    let found = look(&app.media, dir, music, search).ok_or_else(|| wrong("Deze map is er niet.", "This folder does not exist."))?;
+fn browse(app: &App, dir: &str, kind: Kind, search: &str) -> Result<Value, Fail> {
+    let found = look(&app.media, dir, kind, search).ok_or_else(|| wrong("Deze map is er niet.", "This folder does not exist."))?;
     Ok(json!({ "folders": found.folders, "more": found.more,
                "files": found.files.into_iter().map(|(name, size, time)| json!({ "name": name, "size": size, "time": time })).collect::<Vec<_>>() }))
 }
@@ -566,6 +609,7 @@ fn state(app: &App, lang: Lang) -> Value {
         "files": files.into_iter().map(|f| f.1).collect::<Vec<_>>(),
         "results": results.into_iter().map(|r| r.1).collect::<Vec<_>>(),
         "music": music,
+        "demo": p.demo.as_deref().map(convert::file_name),
         "job": { "running": p.running, "status": p.status.as_ref().map_or_else(String::new, |s| s.text(lang)),
                  "encoder": p.encoder.as_ref().map_or_else(String::new, |m| m.text(lang)), "failed": failed,
                  "done": p.done, "total": p.total, "log": log, "question": p.question.as_ref().map(|q| q.0.text(lang)) },
@@ -619,18 +663,34 @@ fn make(app: &Arc<App>, wanted: &Value) -> Reply {
         if p.running {
             return Err(fail(409, "Er wordt al een video gemaakt.", "A video is already being made."));
         }
-        *p = Progress { running: true, total: job.sources.len() + usize::from(combine), ..Default::default() };
-        if !job.gpu {
+        let demo = flag("demo");
+        let total = if demo { 0 } else { job.sources.len() + usize::from(combine) };
+        *p = Progress { running: true, total, ..Default::default() };
+        if demo {
+            p.status = Some(Status::Message(Msg::MakingSample));
+        } else if !job.gpu {
             p.encoder = Some(Msg::MadeByProcessor);
         }
         *app.cancel.lock().unwrap() = cancel.clone();
     }
     let app = app.clone();
     let load = number("load", 2);
+    let demo = flag("demo");
     std::thread::spawn(move || {
         momentreel_web::platform::limit_load(load);
         let run = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-            convert::process(&job, &app.tools, &cancel, &|event| follow(&app, event));
+            if !demo {
+                return convert::process(&job, &app.tools, &cancel, &|event| follow(&app, event));
+            }
+            let made = convert::sample(&job, &app.tools, &cancel);
+            let mut p = app.progress.lock().unwrap();
+            match made {
+                Ok(file) => {
+                    p.status = Some(Status::Message(Msg::SampleReady));
+                    p.demo = Some(file);
+                }
+                Err(e) => p.status = Some(Status::Message(e)),
+            }
         }));
         let mut p = app.progress.lock().unwrap();
         if run.is_err() {
@@ -707,7 +767,11 @@ fn byte_range(range: &str, length: u64) -> Option<(u64, u64)> {
 
 /// Sends a result. Phones only play a video when parts of it can be asked for.
 fn download(app: &App, request: Request, name: &str, inline: bool) {
-    let opened = result_file(app, name).and_then(|p| File::open(p).ok());
+    send_video(request, result_file(app, name), name, inline);
+}
+
+fn send_video(request: Request, file: Option<PathBuf>, name: &str, inline: bool) {
+    let opened = file.and_then(|p| File::open(p).ok());
     let Some((mut file, length)) = opened.and_then(|f| f.metadata().ok().map(|m| (f, m.len()))) else {
         return text(request, 404, "text/plain", "Niet gevonden".into());
     };
@@ -774,11 +838,11 @@ mod tests {
         for name in ["a.mp4", "2026/Summer/Beach.JPG", "2026/Summer/notes.txt"] {
             fs::write(root.join(name), "x").unwrap();
         }
-        let here = look(&root, "", false, "").unwrap();
+        let here = look(&root, "", Kind::Media, "").unwrap();
         assert_eq!((here.folders, here.files.len()), (vec!["2026".to_string()], 1));
-        let found = look(&root, "", false, "summer beach").unwrap();
+        let found = look(&root, "", Kind::Media, "summer beach").unwrap();
         assert_eq!(found.files.iter().map(|f| f.0.as_str()).collect::<Vec<_>>(), ["2026/Summer/Beach.JPG"]);
-        assert!(look(&root, "..", false, "").is_none());
+        assert!(look(&root, "..", Kind::Media, "").is_none());
         fs::remove_dir_all(root).unwrap();
     }
 
