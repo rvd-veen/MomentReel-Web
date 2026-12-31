@@ -751,6 +751,7 @@ fn make(app: &Arc<App>, wanted: &Value) -> Reply {
         card_fails_at: None,
         edits: ids.iter().map(|id| edit_of(&wanted["edits"][*id])).collect(),
         fade: flag("fade"),
+        motion: flag("lively"),
         title: (combine && !title.is_empty()).then(|| convert::Title { text: title, on_picture: flag("title_on_picture") }),
         limit: None,
         sources,

@@ -163,6 +163,8 @@ pub struct Job {
     pub edits: Vec<Edit>,
     /// Fade every part in from black and out to black.
     pub fade: bool,
+    /// Let photos move slowly.
+    pub motion: bool,
     /// Shown before the first part of a combined video.
     pub title: Option<Title>,
     /// Cuts every part to at most this many seconds; used for the sample.
@@ -990,6 +992,19 @@ pub fn photo_args(source: &Path, target: &Path, fill: bool, seconds: u32, output
     args
 }
 
+/// Lets a photo move slowly: closer for one, further away for the next.
+fn add_motion(args: &mut [OsString], output: &Output, seconds: u32, closer: bool) {
+    let Some(i) = args.iter().position(|a| a == "-vf") else { return };
+    let (w, h) = (output.width, output.height);
+    // Moving over a larger picture keeps it from trembling; above full HD that costs too much.
+    let room = if w.max(h) <= 1920 { 2 } else { 1 };
+    let frames = seconds * 30;
+    let zoom = if closer { format!("1+0.1*on/{frames}") } else { format!("1.1-0.1*on/{frames}") };
+    let filter = format!("{},scale={}:{},zoompan=z='{zoom}':x='iw/2-iw/zoom/2':y='ih/2-ih/zoom/2':d=1:s={w}x{h}:fps=30,format=yuv420p",
+        args[i + 1].to_string_lossy(), w * room, h * room);
+    args[i + 1] = filter.into();
+}
+
 fn seconds_for(job: &Job, i: usize) -> u32 {
     let seconds = job.seconds.get(i).copied().unwrap_or(PHOTO_SECONDS);
     seconds.clamp(*PHOTO_SECONDS_RANGE.start(), *PHOTO_SECONDS_RANGE.end())
@@ -1070,11 +1085,14 @@ fn combine(job: &Job, tools: &Tools, work: &Path, gpu: &mut Gpu, cancel: &Atomic
         send(Event::Status(Msg::Preparing { i: i + 1, n: job.sources.len(), name: file_name(source) }));
         let segment = work.join(format!("segment_{}.mp4", random_id()));
         let part = part(job, tools, i);
-        let args = if is_photo(source) {
+        let mut args = if is_photo(source) {
             photo_args(source, &segment, job.fill, seconds_for(job, i), &job.output)
         } else {
             segment_args(source, &segment, job.fill, has_audio(tools, source), &job.output)
         };
+        if job.motion && is_photo(source) {
+            add_motion(&mut args, &job.output, seconds_for(job, i), i % 2 == 0);
+        }
         let args = adjust(args, &part, job.fade);
         let result = gpu.make(job, tools, i, &args, &segment, cancel, send, part.length);
         let problem = match result {
@@ -1220,11 +1238,14 @@ pub fn process(job: &Job, tools: &Tools, cancel: &AtomicBool, send: &dyn Fn(Even
             let target = unique_video_path(&job.destination, &format!("{base}{}", job.output.suffix()));
             let partial = job.temp.join(format!("{}.partial.mp4", random_id()));
             let part = part(job, tools, i);
-            let args = if is_photo(source) {
+            let mut args = if is_photo(source) {
                 photo_args(source, &partial, job.fill, seconds_for(job, i), &job.output)
             } else {
                 single_args(source, &partial, job.fill, &job.output)
             };
+            if job.motion && is_photo(source) {
+                add_motion(&mut args, &job.output, seconds_for(job, i), i % 2 == 0);
+            }
             let args = adjust(args, &part, job.fade);
             let converted = gpu.make(job, tools, i, &args, &partial, cancel, send, part.length);
             let result = converted.and_then(|_| {

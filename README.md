@@ -10,7 +10,7 @@ MomentReel in de browser: zet video's, foto's en muziek samen op je eigen server
 
 ### Muziek
 
-Er zitten 10 muziekjes bij, door de app zelf gemaakt en vrij te gebruiken in je video's. Eigen muziek kan ook. De muziek begint en eindigt zacht en herhaalt als hij korter is dan de video (alles aan te passen). Een balk toont welk bestand op welk stuk van de muziek valt.
+Er zitten 10 muziekjes bij, door de app zelf gemaakt en vrij te gebruiken in je video's. Eigen muziek kan ook. Met **Maak het levendig** komen er rustige overgangen en bewegen foto's langzaam. De muziek begint en eindigt zacht en herhaalt als hij korter is dan de video (alles aan te passen). Een balk toont welk bestand op welk stuk van de muziek valt.
 
 ### Slimme volgorde
 
@@ -131,7 +131,7 @@ MomentReel in the browser: put videos, photos and music together on your own ser
 
 ### Music
 
-Ten pieces come with the app, synthesised by the app itself and free to use in your videos. Your own music works too. Music fades in and out and repeats when it is shorter than the video (all adjustable). A bar shows which file falls on which part of the music.
+Ten pieces come with the app, synthesised by the app itself and free to use in your videos. Your own music works too. **Make it lively** adds gentle transitions and slowly moving photos. Music fades in and out and repeats when it is shorter than the video (all adjustable). A bar shows which file falls on which part of the music.
 
 ### Smart order
 
