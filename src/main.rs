@@ -22,13 +22,14 @@ const TOUCH_ICON: &[u8] = include_bytes!("../web/icon.png");
 #[derive(Default)]
 struct Progress {
     running: bool,
-    status: String,
-    encoder: String,
+    // Kept as messages, so every viewer reads them in their own language.
+    status: Option<Status>,
+    encoder: Option<Msg>,
     done: usize,
     total: usize,
-    log: Vec<String>,
+    log: Vec<Msg>,
     /// A file failed and the user has to choose what happens.
-    question: Option<(String, Sender<Answer>)>,
+    question: Option<(Msg, Sender<Answer>)>,
 }
 
 struct App {
@@ -39,7 +40,28 @@ struct App {
     cancel: Mutex<Arc<AtomicBool>>,
 }
 
-type Reply = Result<(), (u16, String)>;
+enum Status {
+    Message(Msg),
+    Finished { ok: usize, failed: usize, cancelled: bool },
+}
+
+impl Status {
+    fn text(&self, lang: Lang) -> String {
+        match self {
+            Status::Message(m) => m.text(lang),
+            Status::Finished { ok, failed, cancelled } => outcome(lang, *ok, *failed, *cancelled),
+        }
+    }
+}
+
+/// Dutch or English, as the page asks for it.
+fn pick<'a>(lang: Lang, nl: &'a str, en: &'a str) -> &'a str {
+    if lang == Lang::En { en } else { nl }
+}
+
+/// An error for the person using the page: status code, Dutch and English.
+type Fail = (u16, String, String);
+type Reply = Result<(), Fail>;
 
 fn main() {
     let data = PathBuf::from(std::env::var("DATA_DIR").unwrap_or_else(|_| "/data".into()));
@@ -170,7 +192,7 @@ fn handle(app: &Arc<App>, mut request: Request) {
             if request.headers().iter().any(|h| h.field.equiv("Authorization")) {
                 std::thread::sleep(Duration::from_secs(1));
             }
-            let response = Response::from_string("Inloggen nodig").with_status_code(401)
+            let response = Response::from_string("Inloggen nodig / Login required").with_status_code(401)
                 .with_header(header("WWW-Authenticate", "Basic realm=\"MomentReel\", charset=\"UTF-8\""));
             let _ = request.respond(response);
             return;
@@ -178,12 +200,13 @@ fn handle(app: &Arc<App>, mut request: Request) {
     }
     let url = request.url().to_owned();
     let path = url.split('?').next().unwrap_or("/").to_owned();
+    let lang = if query(&url, "lang") == "en" { Lang::En } else { Lang::Nl };
     match (request.method().clone(), path.as_str()) {
         (Method::Get, "/") => text(request, 200, "text/html; charset=utf-8", PAGE.into()),
         (Method::Get, "/icon.svg") => picture(request, "image/svg+xml", LOGO),
         (Method::Get, "/icon.png" | "/apple-touch-icon.png") => picture(request, "image/png", TOUCH_ICON),
         (Method::Get, "/api/state") => {
-            let body = state(app).to_string();
+            let body = state(app, lang).to_string();
             text(request, 200, "application/json", body);
         }
         (Method::Get, "/api/thumb") => thumb(app, request, &query(&url, "id")),
@@ -191,24 +214,28 @@ fn handle(app: &Arc<App>, mut request: Request) {
         (Method::Post, _) => {
             // Other websites cannot send this header without permission, which is never given.
             if !request.headers().iter().any(|h| h.field.equiv("X-MomentReel")) {
-                return text(request, 403, "text/plain", "Niet toegestaan".into());
+                return text(request, 403, "text/plain", pick(lang, "Niet toegestaan", "Not allowed").into());
             }
             let result = post(app, &mut request, &path, &url);
             match result {
                 Ok(()) => text(request, 200, "application/json", "{}".into()),
-                Err((code, message)) => text(request, code, "application/json", json!({ "error": message }).to_string()),
+                Err((code, nl, en)) => text(request, code, "application/json", json!({ "error": pick(lang, &nl, &en) }).to_string()),
             }
         }
-        _ => text(request, 404, "text/plain", "Niet gevonden".into()),
+        _ => text(request, 404, "text/plain", pick(lang, "Niet gevonden", "Not found").into()),
     }
 }
 
-fn wrong(message: &str) -> (u16, String) {
-    (400, message.into())
+fn fail(code: u16, nl: &str, en: &str) -> Fail {
+    (code, nl.into(), en.into())
 }
 
-fn broken(e: io::Error) -> (u16, String) {
-    (500, format!("Opslaan op de server lukt niet: {e}"))
+fn wrong(nl: &str, en: &str) -> Fail {
+    fail(400, nl, en)
+}
+
+fn broken(e: io::Error) -> Fail {
+    (500, format!("Opslaan op de server lukt niet: {e}"), format!("Saving on the server failed: {e}"))
 }
 
 /// Saves the body of a request, and nothing when the upload broke off.
@@ -218,7 +245,7 @@ fn receive(app: &App, request: &mut Request, target: &Path) -> Reply {
     let written = File::create(&partial).and_then(|mut file| io::copy(request.as_reader(), &mut file));
     let result = match written {
         Ok(n) if expected.is_none_or(|e| e as u64 == n) && n > 0 => fs::rename(&partial, target).map_err(broken),
-        Ok(_) => Err(wrong("Het uploaden is niet afgemaakt.")),
+        Ok(_) => Err(wrong("Het uploaden is niet afgemaakt.", "The upload was not finished.")),
         Err(e) => Err(broken(e)),
     };
     let _ = fs::remove_file(&partial);
@@ -227,7 +254,7 @@ fn receive(app: &App, request: &mut Request, target: &Path) -> Reply {
 
 fn idle(app: &App) -> Reply {
     if app.progress.lock().unwrap().running {
-        return Err((409, "Er wordt al een video gemaakt. Wacht tot die klaar is.".into()));
+        return Err(fail(409, "Er wordt al een video gemaakt. Wacht tot die klaar is.", "A video is being made. Wait until it is done."));
     }
     Ok(())
 }
@@ -235,9 +262,9 @@ fn idle(app: &App) -> Reply {
 fn post(app: &Arc<App>, request: &mut Request, path: &str, url: &str) -> Reply {
     match path {
         "/api/upload" => {
-            let name = safe_name(&query(url, "name")).ok_or_else(|| wrong("Deze bestandsnaam kan niet."))?;
+            let name = safe_name(&query(url, "name")).ok_or_else(|| wrong("Deze bestandsnaam kan niet.", "This file name is not possible."))?;
             if !convert::is_video(Path::new(&name)) && !convert::is_photo(Path::new(&name)) {
-                return Err(wrong("Dit soort bestand kan niet. Kies een video of foto (JPG, PNG, WEBP, BMP)."));
+                return Err(wrong("Dit soort bestand kan niet. Kies een video of foto (JPG, PNG, WEBP, BMP).", "This kind of file is not supported. Choose a video or photo (JPG, PNG, WEBP, BMP)."));
             }
             let folder = app.data.join("uploads").join(convert::random_id());
             fs::create_dir_all(&folder).map_err(broken)?;
@@ -251,11 +278,11 @@ fn post(app: &Arc<App>, request: &mut Request, path: &str, url: &str) -> Reply {
         }
         "/api/music" => {
             idle(app)?;
-            let name = safe_name(&query(url, "name")).ok_or_else(|| wrong("Deze bestandsnaam kan niet."))?;
+            let name = safe_name(&query(url, "name")).ok_or_else(|| wrong("Deze bestandsnaam kan niet.", "This file name is not possible."))?;
             let known = Path::new(&name).extension().and_then(|e| e.to_str())
                 .is_some_and(|e| convert::MUSIC_EXTENSIONS.iter().any(|x| x.eq_ignore_ascii_case(e)));
             if !known {
-                return Err(wrong("Dit soort muziekbestand kan niet."));
+                return Err(wrong("Dit soort muziekbestand kan niet.", "This kind of music file is not supported."));
             }
             clear_folder(&app.data.join("music"))?;
             receive(app, request, &app.data.join("music").join(name))
@@ -268,7 +295,7 @@ fn post(app: &Arc<App>, request: &mut Request, path: &str, url: &str) -> Reply {
             idle(app)?;
             let id = query(url, "id");
             if !safe_id(&id) {
-                return Err(wrong("Onbekend bestand."));
+                return Err(wrong("Onbekend bestand.", "Unknown file."));
             }
             fs::remove_dir_all(app.data.join("uploads").join(id)).map_err(broken)
         }
@@ -278,13 +305,13 @@ fn post(app: &Arc<App>, request: &mut Request, path: &str, url: &str) -> Reply {
             clear_folder(&app.data.join("music"))
         }
         "/api/delete-result" => {
-            let file = result_file(app, &query(url, "name")).ok_or_else(|| wrong("Onbekend bestand."))?;
+            let file = result_file(app, &query(url, "name")).ok_or_else(|| wrong("Onbekend bestand.", "Unknown file."))?;
             fs::remove_file(file).map_err(broken)
         }
         "/api/make" => {
             let mut body = String::new();
             request.as_reader().take(1 << 20).read_to_string(&mut body).map_err(broken)?;
-            let wanted: Value = serde_json::from_str(&body).map_err(|_| wrong("Onleesbare opdracht."))?;
+            let wanted: Value = serde_json::from_str(&body).map_err(|_| wrong("Onleesbare opdracht.", "Unreadable request."))?;
             make(app, &wanted)
         }
         "/api/stop" => {
@@ -304,7 +331,7 @@ fn post(app: &Arc<App>, request: &mut Request, path: &str, url: &str) -> Reply {
             }
             Ok(())
         }
-        _ => Err((404, "Niet gevonden".into())),
+        _ => Err(fail(404, "Niet gevonden", "Not found")),
     }
 }
 
@@ -345,7 +372,7 @@ fn result_file(app: &App, name: &str) -> Option<PathBuf> {
     Some(app.data.join("results").join(name)).filter(|p| plain && p.is_file())
 }
 
-fn state(app: &App) -> Value {
+fn state(app: &App, lang: Lang) -> Value {
     let mut files: Vec<(String, Value)> = fs::read_dir(app.data.join("uploads")).into_iter().flatten().flatten().filter_map(|e| {
         let id = e.file_name().into_string().ok()?;
         let file = upload(app, &id)?;
@@ -363,12 +390,17 @@ fn state(app: &App) -> Value {
     results.sort_by_key(|r| std::cmp::Reverse(r.0));
     let music = fs::read_dir(app.data.join("music")).ok().and_then(|mut d| d.next()).and_then(|e| e.ok()).map(|e| e.file_name().to_string_lossy().into_owned());
     let p = app.progress.lock().unwrap();
+    // Folders of the server mean nothing to the person using the page.
+    let folder = format!("{}/", app.data.join("results").display());
+    let log: Vec<String> = p.log.iter().map(|m| m.text(lang).replace(&folder, "")).collect();
+    let failed = matches!(p.status, Some(Status::Finished { ok: 0, cancelled: false, .. }));
     json!({
         "files": files.into_iter().map(|f| f.1).collect::<Vec<_>>(),
         "results": results.into_iter().map(|r| r.1).collect::<Vec<_>>(),
         "music": music,
-        "job": { "running": p.running, "status": p.status, "encoder": p.encoder, "done": p.done, "total": p.total,
-                 "log": p.log, "question": p.question.as_ref().map(|q| q.0.clone()) },
+        "job": { "running": p.running, "status": p.status.as_ref().map_or_else(String::new, |s| s.text(lang)),
+                 "encoder": p.encoder.as_ref().map_or_else(String::new, |m| m.text(lang)), "failed": failed,
+                 "done": p.done, "total": p.total, "log": log, "question": p.question.as_ref().map(|q| q.0.text(lang)) },
     })
 }
 
@@ -376,7 +408,7 @@ fn make(app: &Arc<App>, wanted: &Value) -> Reply {
     let ids: Vec<&str> = wanted["ids"].as_array().map(|a| a.iter().filter_map(Value::as_str).collect()).unwrap_or_default();
     let sources: Vec<PathBuf> = ids.iter().filter_map(|id| upload(app, id)).collect();
     if sources.is_empty() || sources.len() != ids.len() {
-        return Err(wrong("Voeg eerst video's of foto's toe."));
+        return Err(wrong("Voeg eerst video's of foto's toe.", "First add videos or photos."));
     }
     let flag = |name: &str| wanted[name].as_bool().unwrap_or(false);
     let number = |name: &str, default: u64| wanted[name].as_u64().unwrap_or(default);
@@ -417,11 +449,11 @@ fn make(app: &Arc<App>, wanted: &Value) -> Reply {
     {
         let mut p = app.progress.lock().unwrap();
         if p.running {
-            return Err((409, "Er wordt al een video gemaakt.".into()));
+            return Err(fail(409, "Er wordt al een video gemaakt.", "A video is already being made."));
         }
         *p = Progress { running: true, total: job.sources.len() + usize::from(combine), ..Default::default() };
         if !job.gpu {
-            p.encoder = Msg::MadeByProcessor.text(Lang::Nl);
+            p.encoder = Some(Msg::MadeByProcessor);
         }
         *app.cancel.lock().unwrap() = cancel.clone();
     }
@@ -432,7 +464,7 @@ fn make(app: &Arc<App>, wanted: &Value) -> Reply {
         }));
         let mut p = app.progress.lock().unwrap();
         if run.is_err() {
-            p.status = Msg::Unexpected.text(Lang::Nl);
+            p.status = Some(Status::Message(Msg::Unexpected));
         }
         p.running = false;
         p.question = None;
@@ -441,34 +473,29 @@ fn make(app: &Arc<App>, wanted: &Value) -> Reply {
 }
 
 fn follow(app: &App, event: Event) {
-    let nl = |m: Msg| m.text(Lang::Nl);
     let mut p = app.progress.lock().unwrap();
     match event {
-        Event::Ask { name, reason, reply } => p.question = Some((nl(Msg::AskSkip { name, reason: Box::new(reason) }), reply)),
-        Event::Status(m) => p.status = nl(m),
-        Event::Encoder(m) => p.encoder = nl(m),
+        Event::Ask { name, reason, reply } => p.question = Some((Msg::AskSkip { name, reason: Box::new(reason) }, reply)),
+        Event::Status(m) => p.status = Some(Status::Message(m)),
+        Event::Encoder(m) => p.encoder = Some(m),
         Event::Log(m) => {
-            let line = nl(m);
-            println!("{line}");
-            // Folders of the server mean nothing to the person using the page.
-            let line = line.replace(&format!("{}/", app.data.join("results").display()), "");
-            p.log.push(line);
+            println!("{}", m.text(Lang::Nl));
+            p.log.push(m);
         }
         Event::Progress(n) => p.done = n,
-        Event::Finished { ok, failed, cancelled } => {
-            p.status = outcome(ok, failed, cancelled);
-        }
+        Event::Finished { ok, failed, cancelled } => p.status = Some(Status::Finished { ok, failed, cancelled }),
     }
 }
 
 /// The last line about a job, in words that say what to do next.
-fn outcome(ok: usize, failed: usize, cancelled: bool) -> String {
+fn outcome(lang: Lang, ok: usize, failed: usize, cancelled: bool) -> String {
+    let t = |nl: &str, en: &str| pick(lang, nl, en).to_owned();
     match (cancelled, ok, failed) {
-        (true, 0, _) => "Gestopt. Er is niets opgeslagen.".into(),
-        (true, ..) => format!("Gestopt. Wat al klaar was ({ok}) staat bij Downloaden."),
-        (false, 0, _) => "Niet gelukt. Kijk bij Meldingen waarom.".into(),
-        (false, _, 0) => "Klaar! Je kunt hieronder afspelen of downloaden.".into(),
-        _ => format!("Klaar, maar {failed} niet gelukt. Kijk bij Meldingen."),
+        (true, 0, _) => t("Gestopt. Er is niets opgeslagen.", "Stopped. Nothing was saved."),
+        (true, ..) => t(&format!("Gestopt. Wat al klaar was ({ok}) staat bij Downloaden."), &format!("Stopped. What was done ({ok}) is under Download.")),
+        (false, 0, _) => t("Niet gelukt. Kijk bij Meldingen waarom.", "That did not work. See Messages for the reason."),
+        (false, _, 0) => t("Klaar! Je kunt hieronder afspelen of downloaden.", "Done! You can play or download it below."),
+        _ => t(&format!("Klaar, maar {failed} niet gelukt. Kijk bij Meldingen."), &format!("Done, but {failed} failed. See Messages.")),
     }
 }
 

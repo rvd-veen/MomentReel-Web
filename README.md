@@ -10,7 +10,7 @@ MomentReel in de browser: zet video's, foto's en muziek samen op je eigen server
 
 ### Zo werkt het
 
-De pagina werkt op een telefoon en op een computer.
+De pagina werkt op een telefoon en op een computer, in het Nederlands of Engels. Kies rechtsboven **NL** of **EN**. De eerste keer volgt de pagina de taal van je browser; je keuze wordt op dat apparaat onthouden.
 
 1. **Video's en foto's**: tik op *+ Toevoegen*. De bestanden worden naar je server geüpload. Pas de volgorde aan met ↑ ↓ of sorteer ze.
 2. **Instellingen**: kies waarvoor de video is, de kwaliteit, een titel, muziek en meer. Opties die geen effect hebben zijn grijs of verborgen.
@@ -97,33 +97,33 @@ MomentReel in the browser: put videos, photos and music together on your own ser
 
 ### How it works
 
-The page is in Dutch and works on a phone and on a computer.
+The page works on a phone and on a computer, in English or Dutch. Choose **EN** or **NL** at the top right. The first time it follows the language of your browser; your choice is remembered on that device.
 
-1. **Video's en foto's**: tap *+ Toevoegen*. Files are uploaded to your server. Change the order with ↑ ↓ or sort them.
-2. **Instellingen**: choose what the video is for, the quality, a title, music and more. Options that have no effect are greyed out or hidden.
-3. **Maken**: tap *Maak video*. You may close the page; the server keeps working.
-4. **Downloaden**: play the result in the browser or download it.
+1. **Videos and photos**: tap *+ Add*. Files are uploaded to your server. Change the order with ↑ ↓ or sort them.
+2. **Settings**: choose what the video is for, the quality, a title, music and more. Options that have no effect are greyed out or hidden.
+3. **Make**: tap *Make video*. You may close the page; the server keeps working.
+4. **Download**: play the result in the browser or download it.
 
 <table>
-<tr><td width="50%" valign="top"><img src="docs/1-bestanden.png" width="100%" alt="1. Add files"><br><sub>1. Add files</sub></td><td width="50%" valign="top"><img src="docs/2-instellingen.png" width="100%" alt="2. Settings"><br><sub>2. Settings</sub></td></tr>
-<tr><td width="50%" valign="top"><img src="docs/3-maken.png" width="100%" alt="3. Make the video"><br><sub>3. Make the video</sub></td><td width="50%" valign="top"><img src="docs/4-downloaden.png" width="100%" alt="4. Download"><br><sub>4. Download</sub></td></tr>
+<tr><td width="50%" valign="top"><img src="docs/en-1-bestanden.png" width="100%" alt="1. Add files"><br><sub>1. Add files</sub></td><td width="50%" valign="top"><img src="docs/en-2-instellingen.png" width="100%" alt="2. Settings"><br><sub>2. Settings</sub></td></tr>
+<tr><td width="50%" valign="top"><img src="docs/en-3-maken.png" width="100%" alt="3. Make the video"><br><sub>3. Make the video</sub></td><td width="50%" valign="top"><img src="docs/en-4-downloaden.png" width="100%" alt="4. Download"><br><sub>4. Download</sub></td></tr>
 </table>
 
-<p align="center"><img src="docs/donker.png" width="300" alt="Dark mode"><br><sub>On a device in dark mode the page is dark.</sub></p>
+<p align="center"><img src="docs/en-donker.png" width="300" alt="Dark mode"><br><sub>On a device in dark mode the page is dark.</sub></p>
 
 ### Settings
 
-| Setting (on the page) | What it does |
+| Setting | What it does |
 |---|---|
-| Waarvoor? | Size: memory ball 480×480, square 720 or 1080, TV 720p or 1080p, portrait phone |
-| Kwaliteit | Quality: normal, high or best; higher makes a larger file |
-| Samenvoegen tot één video | On: one video. Off: a separate video per file |
-| Beeld vullen | Crops the edges instead of showing bars |
-| Zachte overgangen | Fades the parts in and out |
-| Seconden per foto | How long each photo is shown |
-| Titel | A 3 second title at the start, optionally over the first picture |
-| Muziek | Your own music, with separate volumes for music and videos |
-| Videokaart | Faster; when it fails the processor does the work |
+| What is it for? | Size: memory ball 480×480, square 720 or 1080, TV 720p or 1080p, portrait phone |
+| Quality | Normal, high or best; higher makes a larger file |
+| Join into one video | On: one video. Off: a separate video per file |
+| Fill the screen | Crops the edges instead of showing bars |
+| Soft transitions | Fades the parts in and out |
+| Seconds per photo | How long each photo is shown |
+| Title | A 3 second title at the start, optionally over the first picture |
+| Music | Your own music, with separate volumes for music and videos |
+| Graphics card | Faster; when it fails the processor does the work |
 
 ### What happens to your file
 
