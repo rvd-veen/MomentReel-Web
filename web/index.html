@@ -114,6 +114,19 @@
   #making:has(#job[hidden]):has(#demoplayer[hidden]):has(#hint:empty) { display:none; }
   @media (prefers-reduced-motion: reduce) { .field input[type=checkbox]::after { transition:none; } }
   @media (prefers-reduced-transparency: reduce), (prefers-contrast: more) { section, header, .actionbar { background:var(--card); -webkit-backdrop-filter:none; backdrop-filter:none; } }
+  /* Sizes as on the Home design: text 16, second lines and headings 13 (never smaller), rows and touch targets 44 or more, switch 51x31. */
+  body { font-size:16px; }
+  .soft, .devices button, .advice .soft { font-size:13px; }
+  h2 { font-size:13px; font-weight:600; color:var(--soft); }
+  #browser h2, #confirm h2 { font-size:17px; color:var(--text); }
+  .field input[type=checkbox]:not([hidden]) { width:51px; height:31px; }
+  .field input[type=checkbox]:not([hidden])::after { width:27px; height:27px; }
+  .field input[type=checkbox]:checked { background:#30d158; }
+  .field input[type=checkbox]:checked::after { left:22px; }
+  .seg button { font-size:14px; }
+  @media (pointer:coarse) { button, .button, select, input[type=text], input[type=number], input[type=search] { min-height:44px; min-width:44px; font-size:16px; } .seg button { min-height:40px; min-width:0; } .field { min-height:52px; } .devices button { font-size:13px; } }
+  @media (max-width:480px) { header { gap:6px; padding-left:8px; } header img { width:30px; height:30px; } header h1 { font-size:17px; } header button { font-size:14px; min-width:0; padding:7px 9px; } header select { min-width:0; width:60px; padding-left:8px; padding-right:4px; } }
+  @media (max-width:360px) { header img { display:none; } }
   @media (min-width:900px) { main > section { grid-column:1; } main > .actionbar { grid-column:1; position:static; } main > #setup { grid-row:2 / span 4; top:84px; max-height:calc(100vh - 96px); } }
 </style>
 </head>
