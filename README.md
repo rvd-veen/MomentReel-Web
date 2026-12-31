@@ -28,7 +28,7 @@ De pagina werkt op een telefoon en op een computer, in het Nederlands of Engels.
 
 | Instelling | Wat het doet |
 |---|---|
-| Waarvoor? | Formaat: memory ball 480×480, vierkant 720 of 1080, tv 720p, 1080p, 2K (2560×1440) of 4K (3840×2160), telefoon staand |
+| Waarvoor? | Formaat: memory ball 480×480, vierkant 720 of 1080, tv 720p, 1080p, 2K (2560×1440) of 4K (3840×2160), telefoon staand. De pagina zegt welk formaat bij je bestanden past |
 | Kwaliteit | Normaal, Hoog of Beste; hoger geeft een groter bestand |
 | Samenvoegen tot één video | Aan: alles achter elkaar. Uit: een aparte video per bestand |
 | Beeld vullen | Snijdt de randen weg in plaats van balken te tonen |
@@ -132,7 +132,7 @@ The page works on a phone and on a computer, in English or Dutch. Choose **EN** 
 
 | Setting | What it does |
 |---|---|
-| What is it for? | Size: memory ball 480×480, square 720 or 1080, TV 720p, 1080p, 2K (2560×1440) or 4K (3840×2160), portrait phone |
+| What is it for? | Size: memory ball 480×480, square 720 or 1080, TV 720p, 1080p, 2K (2560×1440) or 4K (3840×2160), portrait phone. The page says which size suits your files |
 | Quality | Normal, high or best; higher makes a larger file |
 | Join into one video | On: one video. Off: a separate video per file |
 | Fill the screen | Crops the edges instead of showing bars |

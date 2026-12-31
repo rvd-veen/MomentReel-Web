@@ -93,6 +93,7 @@
         <option value="3">Tv 1280×720</option><option value="4">Tv 1920×1080</option><option value="6">Tv 2K 2560×1440</option><option value="7">Tv 4K 3840×2160</option><option value="5">Telefoon 1080×1920</option>
       </select>
     </label>
+    <div id="advice" class="soft" hidden><span id="advicetext"></span> <button type="button" id="useadvice">Kies dit</button></div>
     <div id="big" class="soft" hidden>2K en 4K duren langer en geven grote bestanden. Kleiner beeldmateriaal wordt er niet scherper van.</div>
     <label class="field">Kwaliteit
       <select id="quality"><option value="0">Normaal</option><option value="1">Hoog</option><option value="2">Beste</option></select>
@@ -172,6 +173,8 @@ const EN = {
   '2. Instellingen': '2. Settings', 'Waarvoor?': 'What is it for?', 'Vierkant 720×720': 'Square 720×720', 'Vierkant 1080×1080': 'Square 1080×1080',
   'Tv 1280×720': 'TV 1280×720', 'Tv 1920×1080': 'TV 1920×1080', 'Tv 2K 2560×1440': 'TV 2K 2560×1440', 'Tv 4K 3840×2160': 'TV 4K 3840×2160',
   '2K en 4K duren langer en geven grote bestanden. Kleiner beeldmateriaal wordt er niet scherper van.': '2K and 4K take longer and make large files. Smaller material does not get sharper.', 'Telefoon 1080×1920': 'Phone 1080×1920',
+  'Past bij je bestanden': 'Suits your files', 'Kies dit': 'Use this', 'Voor je memory ball blijft 480 × 480 het beste.': 'For your memory ball, 480 × 480 stays best.',
+  '2K en 4K duren langer en geven grote bestanden. Kleiner beeldmateriaal wordt er niet scherper van.': '2K and 4K take longer and make large files. Smaller material does not get sharper.',
   'Kwaliteit': 'Quality', 'Normaal': 'Normal', 'Hoog': 'High', 'Beste': 'Best',
   'Samenvoegen tot één video': 'Join into one video', 'Beeld vullen (randen wegsnijden)': 'Fill the screen (crop edges)', 'Zachte overgangen': 'Soft transitions',
   'Seconden per foto': 'Seconds per photo', 'Titel aan het begin': 'Title at the start', 'niet verplicht': 'optional', 'Titel over het eerste beeld': 'Title over the first picture',
@@ -320,6 +323,12 @@ function draw(force) {
   // Only offer what has an effect.
   const combine = $('combine').checked;
   $('big').hidden = Number($('format').value) < 6;
+  const best = state.advice == null ? null : $('format').querySelector(`option[value="${state.advice}"]`);
+  $('advice').hidden = !best;
+  if (best) {
+    $('advicetext').textContent = T('Past bij je bestanden') + ': ' + best.textContent + '.' + ($('format').value === '0' ? ' ' + T('Voor je memory ball blijft 480 × 480 het beste.') : '');
+    $('useadvice').hidden = $('format').value === String(state.advice);
+  }
   $('title').disabled = !combine;
   $('title_on_picture').disabled = !combine || !$('title').value.trim();
   $('secondsrow').hidden = !state.files.some(f => f.photo);
@@ -401,6 +410,7 @@ $('make').onclick = () => {
 $('stop').onclick = () => act('/api/stop');
 for (const b of document.querySelectorAll('[data-answer]')) b.onclick = () => act('/api/answer?a=' + b.dataset.answer);
 for (const id of settings) $(id).oninput = () => { remember(); draw(); };
+$('useadvice').onclick = () => { $('format').value = String(state.advice); remember(); draw(); };
 $('lang').onchange = () => {
   lang = $('lang').value;
   try { localStorage.setItem('momentreel-lang', lang); } catch (e) {}

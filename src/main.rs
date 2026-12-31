@@ -518,13 +518,29 @@ fn result_file(app: &App, name: &str) -> Option<PathBuf> {
     Some(app.data.join("results").join(name)).filter(|p| plain && p.is_file())
 }
 
+/// Width and height of an upload, asked once and remembered beside it.
+fn dimensions(app: &App, folder: &Path, file: &Path) -> Option<(u32, u32)> {
+    let known = folder.join(".dimensions");
+    let text = fs::read_to_string(&known).unwrap_or_else(|_| {
+        let text = convert::dimensions(&app.tools, file).map_or_else(String::new, |(w, h)| format!("{w} {h}"));
+        let _ = fs::write(&known, &text);
+        text
+    });
+    let (w, h) = text.split_once(' ')?;
+    Some((w.parse().ok()?, h.parse().ok()?))
+}
+
 fn state(app: &App, lang: Lang) -> Value {
+    let mut measured = Vec::new();
     let mut files: Vec<(String, Value)> = fs::read_dir(app.data.join("uploads")).into_iter().flatten().flatten().filter_map(|e| {
         let id = e.file_name().into_string().ok()?;
         let file = upload(app, &id)?;
         // The date is written last: without it the upload is still being handled.
         let date = fs::read_to_string(e.path().join(".date")).ok()?;
         let size = file.metadata().ok()?.len();
+        if let Some((w, h)) = dimensions(app, &e.path(), &file) {
+            measured.push((convert::is_photo(&file), w, h));
+        }
         Some((date.clone(), json!({ "id": id, "name": convert::file_name(&file), "date": date, "size": size, "photo": convert::is_photo(&file), "local": file.is_symlink() })))
     }).collect();
     files.sort_by(|a, b| a.0.cmp(&b.0));
@@ -542,7 +558,10 @@ fn state(app: &App, lang: Lang) -> Value {
     let failed = matches!(p.status, Some(Status::Finished { ok: 0, cancelled: false, .. }));
     // Only offered when a folder has been given to the container.
     let media = fs::read_dir(&app.media).is_ok_and(|d| d.flatten().any(|e| !e.file_name().to_string_lossy().starts_with(['.', '@', '#'])));
+    // The place of the advised size in the list of sizes.
+    let advice = convert::recommended(&measured).and_then(|size| convert::SIZES.iter().position(|s| *s == size));
     json!({
+        "advice": advice,
         "media": media,
         "files": files.into_iter().map(|f| f.1).collect::<Vec<_>>(),
         "results": results.into_iter().map(|r| r.1).collect::<Vec<_>>(),

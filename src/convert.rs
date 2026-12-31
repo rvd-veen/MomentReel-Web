@@ -718,6 +718,46 @@ pub fn length(tools: &Tools, video: &Path) -> Option<f64> {
     String::from_utf8_lossy(&command.output().ok()?.stdout).trim().parse().ok().filter(|s| *s > 0.0)
 }
 
+/// Width and height as a video or photo is shown: a turned phone picture upright.
+pub fn dimensions(tools: &Tools, file: &Path) -> Option<(u32, u32)> {
+    let photo = is_photo(file);
+    let mut command = Command::new(tools.ffprobe.as_ref()?);
+    command.args(["-v", "error"]);
+    if photo {
+        command.args(["-f", "image2", "-pattern_type", "none"]);
+    }
+    command.args(["-select_streams", "v:0", "-show_entries", "stream=width,height:stream_side_data=rotation", "-of", "default=noprint_wrappers=1"]).arg(file);
+    platform::hide_console(&mut command);
+    let out = command.output().ok()?.stdout;
+    let text = String::from_utf8_lossy(&out);
+    let number = |key: &str| text.lines().find_map(|l| l.strip_prefix(key)?.trim().parse::<i32>().ok());
+    let (width, height) = (u32::try_from(number("width=")?).ok()?, u32::try_from(number("height=")?).ok()?);
+    let turned = if photo { photo::exif(file).orientation >= 5 } else { number("rotation=").is_some_and(|r| r.abs() % 180 == 90) };
+    Some(if turned { (height, width) } else { (width, height) })
+}
+
+/// The size that suits the material: as sharp as it is, without blowing it up. Videos decide;
+/// photos only when there are no videos. Each entry is (photo, width, height).
+pub fn recommended(files: &[(bool, u32, u32)]) -> Option<(u32, u32)> {
+    let videos = files.iter().any(|f| !f.0);
+    let pool: Vec<_> = files.iter().filter(|f| f.0 != videos).collect();
+    if pool.is_empty() {
+        return None;
+    }
+    if pool.iter().filter(|f| f.2 > f.1).count() * 2 > pool.len() {
+        return Some((1080, 1920));
+    }
+    // The height each one has in a 16:9 picture; the middle one counts.
+    let mut heights: Vec<u32> = pool.iter().map(|f| f.2.max(f.1 * 9 / 16)).collect();
+    heights.sort_unstable();
+    Some(match heights[heights.len() / 2] {
+        2000.. => (3840, 2160),
+        1400.. => (2560, 1440),
+        1000.. => (1920, 1080),
+        _ => (1280, 720),
+    })
+}
+
 /// Lays the music under a finished video: repeated when it is too short, faded out at the end.
 /// The picture is copied as it is.
 pub fn music_args(video: &Path, target: &Path, music: &Music, audio: bool, length: Option<f64>) -> Vec<OsString> {
@@ -1189,5 +1229,21 @@ pub fn sample(job: &Job, tools: &Tools, cancel: &AtomicBool) -> Result<PathBuf, 
         Ok((target, _, _)) => Ok(target),
         Err(Failure::Message(e)) => Err(explain(e)),
         Err(Failure::Cancelled) => Err(Msg::CopyCancelled),
+    }
+}
+
+#[cfg(test)]
+mod advice {
+    use super::recommended;
+
+    #[test]
+    fn follows_the_material() {
+        assert_eq!(recommended(&[]), None);
+        assert_eq!(recommended(&[(false, 1920, 1080), (true, 4032, 3024)]), Some((1920, 1080)));
+        assert_eq!(recommended(&[(false, 3840, 2160)]), Some((3840, 2160)));
+        assert_eq!(recommended(&[(false, 2560, 1440)]), Some((2560, 1440)));
+        assert_eq!(recommended(&[(false, 640, 360)]), Some((1280, 720)));
+        assert_eq!(recommended(&[(false, 1080, 1920), (false, 1080, 1920), (false, 1920, 1080)]), Some((1080, 1920)));
+        assert_eq!(recommended(&[(true, 4032, 3024)]), Some((3840, 2160)));
     }
 }
