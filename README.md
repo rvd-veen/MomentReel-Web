@@ -26,6 +26,8 @@ Met *Nieuwe video* begin je opnieuw: de lijst, titel, muziek en instellingen wor
 
 <p align="center"><img src="docs/donker.png" width="300" alt="Donkere weergave"><br><sub>Op een toestel in donkere modus is de pagina donker.</sub></p>
 
+De stijl: ronde kaarten, een glazen balk bovenin en onderin, en grote knoppen die op een telefoon goed te raken zijn.
+
 ### Wat je kunt instellen
 
 | Instelling | Wat het doet |
@@ -132,6 +134,8 @@ The page works on a phone and on a computer, in English or Dutch. Choose **EN** 
 </table>
 
 <p align="center"><img src="docs/en-donker.png" width="300" alt="Dark mode"><br><sub>On a device in dark mode the page is dark.</sub></p>
+
+The look: rounded cards, a glass bar at the top and bottom, and large buttons that are easy to hit on a phone.
 
 ### Settings
 
