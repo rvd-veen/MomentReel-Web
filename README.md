@@ -29,7 +29,7 @@ De pagina werkt op een telefoon en op een computer, in het Nederlands of Engels.
 | Instelling | Wat het doet |
 |---|---|
 | Waarvoor? | Formaat: memory ball 480×480, vierkant 720 of 1080, tv 720p, 1080p, 2K (2560×1440) of 4K (3840×2160), telefoon staand. De pagina zegt welk formaat bij je bestanden past |
-| Hoe zwaar? | Hoeveel de server mag werken: vol, half of rustig (helft of kwart van de processorkernen) |
+| Belasting server | Hoeveel de server mag werken: vol, half of rustig (helft of kwart van de processorkernen) |
 | Kwaliteit | Normaal, Hoog of Beste; hoger geeft een groter bestand |
 | Samenvoegen tot één video | Aan: alles achter elkaar. Uit: een aparte video per bestand |
 | Beeld vullen | Snijdt de randen weg in plaats van balken te tonen |
@@ -105,7 +105,7 @@ services:
 
 ### Niet in deze versie
 
-Draaien, inkorten, proefje en duur per foto uit de Windows-app.
+Dit kan wel in de Windows-app, maar hier niet: draaien en inkorten, afspelen vóór het maken en het proefje, duur per foto, pauzeren of stoppen en bewaren, de schatting van lengte en grootte, en de indeling die met een breed scherm meeschaalt.
 
 De conversiecode is een kopie van die van MomentReel, dus een verbetering daar moet ook hier worden gedaan. De image gebruikt de FFmpeg van Jellyfin (GPL).
 
@@ -134,7 +134,7 @@ The page works on a phone and on a computer, in English or Dutch. Choose **EN** 
 | Setting | What it does |
 |---|---|
 | What is it for? | Size: memory ball 480×480, square 720 or 1080, TV 720p, 1080p, 2K (2560×1440) or 4K (3840×2160), portrait phone. The page says which size suits your files |
-| How hard? | How much the server may work: full, half or calm (half or a quarter of the processor cores) |
+| Server load | How much the server may work: full, half or calm (half or a quarter of the processor cores) |
 | Quality | Normal, high or best; higher makes a larger file |
 | Join into one video | On: one video. Off: a separate video per file |
 | Fill the screen | Crops the edges instead of showing bars |
@@ -210,6 +210,6 @@ services:
 
 ### Not in this version
 
-Turning, trimming, sample and per-photo duration of the Windows app.
+The Windows app has these, this version does not: turning and trimming, playback before making and the sample, duration per photo, pause or stop and keep, the estimate of length and size, and the layout that adapts to a wide screen.
 
 The conversion code is a copy of MomentReel's, so a fix there has to be made here too. The image uses the FFmpeg of Jellyfin (GPL).
