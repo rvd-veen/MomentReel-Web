@@ -19,7 +19,34 @@ De pagina werkt op een telefoon en op een computer.
 
 ### Starten
 
-Gebruik `docker-compose.yml` als stack (GitHub Actions bouwt de image) en open `http://jouw-server:8080`.
+Plak deze stack in Portainer (*Stacks → Add stack*), of bewaar hem als `docker-compose.yml` en draai `docker compose up -d`. Open daarna `http://jouw-server:8080`. Je hoeft zelf niets te bouwen: GitHub Actions maakt de image.
+
+```yaml
+services:
+  momentreel:
+    # Built by GitHub Actions; use "build: ." instead to build it yourself.
+    image: ghcr.io/rvd-veen/momentreel-web:latest
+    pull_policy: always
+    container_name: momentreel
+    init: true
+    restart: unless-stopped
+    ports:
+      - "8080:8080"
+    volumes:
+      - ./data:/data
+    # Intel graphics card; remove these two lines when there is none.
+    devices:
+      - /dev/dri:/dev/dri
+    environment:
+      - TZ=UTC
+      # Optional; the user name is momentreel.
+      # - MOMENTREEL_PASSWORD=
+```
+
+- `8080:8080`: is poort 8080 al bezet, verander dan alleen het eerste getal.
+- `./data:/data`: hier staan je bestanden. Zet links gerust een eigen map.
+- `/dev/dri`: heeft je server geen videokaart, haal de twee regels `devices` dan weg.
+- Wil je een wachtwoord, haal dan het `#` weg bij `MOMENTREEL_PASSWORD` en vul er een in.
 
 - Geüploade bestanden en gemaakte video's blijven in de datamap tot je ze verwijdert.
 - Geef je `/dev/dri` door aan de container, dan wordt eerst de videokaart (Intel Quick Sync) geprobeerd; lukt dat niet, dan doet de processor het werk. Het containerlog meldt welke van de twee.
@@ -46,7 +73,34 @@ The page is in Dutch and works on a phone and on a computer.
 
 ### Start
 
-Use `docker-compose.yml` as a stack (the image is built by GitHub Actions) and open `http://your-server:8080`.
+Paste this stack into Portainer (*Stacks → Add stack*), or save it as `docker-compose.yml` and run `docker compose up -d`. Then open `http://your-server:8080`. There is nothing to build yourself: GitHub Actions makes the image.
+
+```yaml
+services:
+  momentreel:
+    # Built by GitHub Actions; use "build: ." instead to build it yourself.
+    image: ghcr.io/rvd-veen/momentreel-web:latest
+    pull_policy: always
+    container_name: momentreel
+    init: true
+    restart: unless-stopped
+    ports:
+      - "8080:8080"
+    volumes:
+      - ./data:/data
+    # Intel graphics card; remove these two lines when there is none.
+    devices:
+      - /dev/dri:/dev/dri
+    environment:
+      - TZ=UTC
+      # Optional; the user name is momentreel.
+      # - MOMENTREEL_PASSWORD=
+```
+
+- `8080:8080`: if port 8080 is taken, change only the first number.
+- `./data:/data`: your files live here. Use any folder on the left side.
+- `/dev/dri`: if your server has no graphics card, remove the two `devices` lines.
+- For a password, remove the `#` before `MOMENTREEL_PASSWORD` and fill one in.
 
 - Files you upload and videos that are made stay in the data folder until you remove them.
 - With `/dev/dri` passed to the container the graphics card (Intel Quick Sync) is tried; when that fails the processor does the work. The container log says which.
