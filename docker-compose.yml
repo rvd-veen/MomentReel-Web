@@ -1,0 +1,19 @@
+services:
+  momentreel:
+    # Built by GitHub Actions; use "build: ." instead to build it yourself.
+    image: ghcr.io/rvd-veen/momentreel-web:latest
+    pull_policy: always
+    container_name: momentreel
+    init: true
+    restart: unless-stopped
+    ports:
+      - "8080:8080"
+    volumes:
+      - ./data:/data
+    # Intel graphics card; remove these two lines when there is none.
+    devices:
+      - /dev/dri:/dev/dri
+    environment:
+      - TZ=UTC
+      # Optional; the user name is momentreel.
+      # - MOMENTREEL_PASSWORD=

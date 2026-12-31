@@ -1,0 +1,536 @@
+//! MomentReel Web: a small server with one page, around the conversion of MomentReel.
+
+use chrono::{DateTime, Local};
+use momentreel_web::convert::{self, Answer, Event, Job, Output, Quality, Tools};
+use momentreel_web::i18n::{Lang, Msg};
+use momentreel_web::photo;
+use serde_json::{json, Value};
+use std::fs::{self, File};
+use std::io::{self, Read, Seek, SeekFrom};
+use std::path::{Path, PathBuf};
+use std::process::Command;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc::Sender;
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, UNIX_EPOCH};
+use tiny_http::{Header, Method, Request, Response, Server};
+
+const PAGE: &str = include_str!("../web/index.html");
+
+#[derive(Default)]
+struct Progress {
+    running: bool,
+    status: String,
+    encoder: String,
+    done: usize,
+    total: usize,
+    log: Vec<String>,
+    /// A file failed and the user has to choose what happens.
+    question: Option<(String, Sender<Answer>)>,
+}
+
+struct App {
+    data: PathBuf,
+    tools: Tools,
+    password: Option<String>,
+    progress: Mutex<Progress>,
+    cancel: Mutex<Arc<AtomicBool>>,
+}
+
+type Reply = Result<(), (u16, String)>;
+
+fn main() {
+    let data = PathBuf::from(std::env::var("DATA_DIR").unwrap_or_else(|_| "/data".into()));
+    let _ = fs::remove_dir_all(data.join("temp"));
+    for folder in ["uploads", "music", "results", "temp"] {
+        if let Err(e) = fs::create_dir_all(data.join(folder)) {
+            eprintln!("Cannot make {folder} in {}: {e}", data.display());
+            std::process::exit(1);
+        }
+    }
+    let tool = |variable: &str, name: &str| {
+        std::env::var(variable).map(PathBuf::from).unwrap_or_else(|_| {
+            let jellyfin = Path::new("/usr/lib/jellyfin-ffmpeg").join(name);
+            if jellyfin.exists() { jellyfin } else { name.into() }
+        })
+    };
+    let tools = Tools { ffmpeg: tool("FFMPEG", "ffmpeg"), ffprobe: Some(tool("FFPROBE", "ffprobe")) };
+    let password = std::env::var("MOMENTREEL_PASSWORD").ok().filter(|p| !p.is_empty());
+    let port = std::env::var("PORT").unwrap_or_else(|_| "8080".into());
+    let server = match Server::http(format!("0.0.0.0:{port}")) {
+        Ok(server) => server,
+        Err(e) => {
+            eprintln!("Cannot listen on port {port}: {e}");
+            std::process::exit(1);
+        }
+    };
+    println!("MomentReel Web on port {port}");
+    check_card(&tools.ffmpeg);
+    let app = Arc::new(App { data, tools, password, progress: Default::default(), cancel: Default::default() });
+    for request in server.incoming_requests() {
+        let app = app.clone();
+        std::thread::spawn(move || handle(&app, request));
+    }
+}
+
+/// Says in the container log whether Quick Sync works, and if not, everything FFmpeg has to say.
+fn check_card(ffmpeg: &Path) {
+    if !Path::new("/dev/dri").exists() {
+        println!("Graphics card: /dev/dri is not passed to the container, the processor makes the videos.");
+        return;
+    }
+    let out = Command::new(ffmpeg).args(["-hide_banner", "-loglevel", "verbose", "-f", "lavfi", "-i", "color=c=gray:s=480x480:r=30:d=1",
+        "-c:v", "h264_qsv", "-profile:v", "baseline", "-level", "30", "-bf", "0", "-pix_fmt", "nv12", "-f", "null", "-"]).output();
+    match out {
+        Ok(o) if o.status.success() => println!("Graphics card: Quick Sync works."),
+        Ok(o) => println!("Graphics card: Quick Sync does not work.\n{}", String::from_utf8_lossy(&o.stderr)),
+        Err(e) => println!("Graphics card: FFmpeg does not start: {e}"),
+    }
+}
+
+fn header(name: &str, value: &str) -> Header {
+    Header::from_bytes(name.as_bytes(), value.as_bytes()).expect("plain header")
+}
+
+fn text(request: Request, code: u16, kind: &str, body: String) {
+    let _ = request.respond(Response::from_string(body).with_status_code(code)
+        .with_header(header("Content-Type", kind))
+        .with_header(header("Cache-Control", "no-store"))
+        .with_header(header("X-Content-Type-Options", "nosniff")));
+}
+
+fn base64(bytes: &[u8]) -> String {
+    const SET: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut out = String::new();
+    for chunk in bytes.chunks(3) {
+        let n = chunk.iter().enumerate().fold(0u32, |n, (i, b)| n | u32::from(*b) << (16 - 8 * i));
+        for i in 0..4 {
+            out.push(if i <= chunk.len() { SET[(n >> (18 - 6 * i) & 63) as usize] as char } else { '=' });
+        }
+    }
+    out
+}
+
+fn percent_decode(text: &str) -> String {
+    let bytes = text.as_bytes();
+    let mut out = Vec::new();
+    let mut i = 0;
+    while i < bytes.len() {
+        let hex = bytes.get(i + 1..i + 3).and_then(|h| std::str::from_utf8(h).ok()).and_then(|h| u8::from_str_radix(h, 16).ok());
+        match (bytes[i], hex) {
+            (b'%', Some(byte)) => {
+                out.push(byte);
+                i += 3;
+            }
+            (byte, _) => {
+                out.push(byte);
+                i += 1;
+            }
+        }
+    }
+    String::from_utf8_lossy(&out).into_owned()
+}
+
+fn percent_encode(text: &str) -> String {
+    text.bytes().map(|b| if b.is_ascii_alphanumeric() || b"-._".contains(&b) { (b as char).to_string() } else { format!("%{b:02X}") }).collect()
+}
+
+fn query(url: &str, name: &str) -> String {
+    url.split_once('?').map_or("", |(_, q)| q).split('&')
+        .filter_map(|pair| pair.split_once('='))
+        .find(|(key, _)| *key == name)
+        .map_or_else(String::new, |(_, value)| percent_decode(value))
+}
+
+/// A plain file name from the browser, without folders or control characters.
+fn safe_name(name: &str) -> Option<String> {
+    let last = name.rsplit(['/', '\\']).next()?;
+    let clean: String = last.chars().filter(|c| !c.is_control()).collect();
+    let extension = Path::new(&clean).extension()?.to_str()?.to_owned();
+    let stem: String = Path::new(&clean).file_stem()?.to_str()?.chars().take(60).collect();
+    (!stem.is_empty() && !clean.starts_with('.')).then(|| format!("{stem}.{extension}"))
+}
+
+fn safe_id(id: &str) -> bool {
+    id.len() == 32 && id.bytes().all(|b| b.is_ascii_hexdigit())
+}
+
+fn handle(app: &Arc<App>, mut request: Request) {
+    if let Some(password) = &app.password {
+        let wanted = format!("Basic {}", base64(format!("momentreel:{password}").as_bytes()));
+        if !request.headers().iter().any(|h| h.field.equiv("Authorization") && h.value.as_str() == wanted) {
+            // Slows down guessing a little.
+            if request.headers().iter().any(|h| h.field.equiv("Authorization")) {
+                std::thread::sleep(Duration::from_secs(1));
+            }
+            let response = Response::from_string("Inloggen nodig").with_status_code(401)
+                .with_header(header("WWW-Authenticate", "Basic realm=\"MomentReel\", charset=\"UTF-8\""));
+            let _ = request.respond(response);
+            return;
+        }
+    }
+    let url = request.url().to_owned();
+    let path = url.split('?').next().unwrap_or("/").to_owned();
+    match (request.method().clone(), path.as_str()) {
+        (Method::Get, "/") => text(request, 200, "text/html; charset=utf-8", PAGE.into()),
+        (Method::Get, "/api/state") => {
+            let body = state(app).to_string();
+            text(request, 200, "application/json", body);
+        }
+        (Method::Get, "/api/thumb") => thumb(app, request, &query(&url, "id")),
+        (Method::Get, "/api/download") => download(app, request, &query(&url, "name"), query(&url, "inline") == "1"),
+        (Method::Post, _) => {
+            // Other websites cannot send this header without permission, which is never given.
+            if !request.headers().iter().any(|h| h.field.equiv("X-MomentReel")) {
+                return text(request, 403, "text/plain", "Niet toegestaan".into());
+            }
+            let result = post(app, &mut request, &path, &url);
+            match result {
+                Ok(()) => text(request, 200, "application/json", "{}".into()),
+                Err((code, message)) => text(request, code, "application/json", json!({ "error": message }).to_string()),
+            }
+        }
+        _ => text(request, 404, "text/plain", "Niet gevonden".into()),
+    }
+}
+
+fn wrong(message: &str) -> (u16, String) {
+    (400, message.into())
+}
+
+fn broken(e: io::Error) -> (u16, String) {
+    (500, format!("Opslaan op de server lukt niet: {e}"))
+}
+
+/// Saves the body of a request, and nothing when the upload broke off.
+fn receive(app: &App, request: &mut Request, target: &Path) -> Reply {
+    let expected = request.body_length();
+    let partial = app.data.join("temp").join(format!("{}.upload", convert::random_id()));
+    let written = File::create(&partial).and_then(|mut file| io::copy(request.as_reader(), &mut file));
+    let result = match written {
+        Ok(n) if expected.is_none_or(|e| e as u64 == n) && n > 0 => fs::rename(&partial, target).map_err(broken),
+        Ok(_) => Err(wrong("Het uploaden is niet afgemaakt.")),
+        Err(e) => Err(broken(e)),
+    };
+    let _ = fs::remove_file(&partial);
+    result
+}
+
+fn idle(app: &App) -> Reply {
+    if app.progress.lock().unwrap().running {
+        return Err((409, "Er wordt al een video gemaakt. Wacht tot die klaar is.".into()));
+    }
+    Ok(())
+}
+
+fn post(app: &Arc<App>, request: &mut Request, path: &str, url: &str) -> Reply {
+    match path {
+        "/api/upload" => {
+            let name = safe_name(&query(url, "name")).ok_or_else(|| wrong("Deze bestandsnaam kan niet."))?;
+            if !convert::is_video(Path::new(&name)) && !convert::is_photo(Path::new(&name)) {
+                return Err(wrong("Dit soort bestand kan niet. Kies een video of foto (JPG, PNG, WEBP, BMP)."));
+            }
+            let folder = app.data.join("uploads").join(convert::random_id());
+            fs::create_dir_all(&folder).map_err(broken)?;
+            let target = folder.join(&name);
+            if let Err(e) = receive(app, request, &target) {
+                let _ = fs::remove_dir_all(&folder);
+                return Err(e);
+            }
+            let date = taken(app, &target, query(url, "modified").parse().ok());
+            fs::write(folder.join(".date"), date).map_err(broken)
+        }
+        "/api/music" => {
+            idle(app)?;
+            let name = safe_name(&query(url, "name")).ok_or_else(|| wrong("Deze bestandsnaam kan niet."))?;
+            let known = Path::new(&name).extension().and_then(|e| e.to_str())
+                .is_some_and(|e| convert::MUSIC_EXTENSIONS.iter().any(|x| x.eq_ignore_ascii_case(e)));
+            if !known {
+                return Err(wrong("Dit soort muziekbestand kan niet."));
+            }
+            clear_folder(&app.data.join("music"))?;
+            receive(app, request, &app.data.join("music").join(name))
+        }
+        "/api/remove-music" => {
+            idle(app)?;
+            clear_folder(&app.data.join("music"))
+        }
+        "/api/delete" => {
+            idle(app)?;
+            let id = query(url, "id");
+            if !safe_id(&id) {
+                return Err(wrong("Onbekend bestand."));
+            }
+            fs::remove_dir_all(app.data.join("uploads").join(id)).map_err(broken)
+        }
+        "/api/clear" => {
+            idle(app)?;
+            clear_folder(&app.data.join("uploads"))?;
+            clear_folder(&app.data.join("music"))
+        }
+        "/api/delete-result" => {
+            let file = result_file(app, &query(url, "name")).ok_or_else(|| wrong("Onbekend bestand."))?;
+            fs::remove_file(file).map_err(broken)
+        }
+        "/api/make" => {
+            let mut body = String::new();
+            request.as_reader().take(1 << 20).read_to_string(&mut body).map_err(broken)?;
+            let wanted: Value = serde_json::from_str(&body).map_err(|_| wrong("Onleesbare opdracht."))?;
+            make(app, &wanted)
+        }
+        "/api/stop" => {
+            app.cancel.lock().unwrap().store(true, Ordering::SeqCst);
+            // Dropping the question stops a job that waits for an answer.
+            app.progress.lock().unwrap().question = None;
+            Ok(())
+        }
+        "/api/answer" => {
+            let answer = match query(url, "a").as_str() {
+                "skip" => Answer::Skip,
+                "skipall" => Answer::SkipAll,
+                _ => Answer::Stop,
+            };
+            if let Some((_, reply)) = app.progress.lock().unwrap().question.take() {
+                let _ = reply.send(answer);
+            }
+            Ok(())
+        }
+        _ => Err((404, "Niet gevonden".into())),
+    }
+}
+
+fn clear_folder(folder: &Path) -> Reply {
+    let _ = fs::remove_dir_all(folder);
+    fs::create_dir_all(folder).map_err(broken)
+}
+
+/// When a picture was taken or a video recorded: from the file itself, else from the browser.
+fn taken(app: &App, file: &Path, modified_ms: Option<i64>) -> String {
+    const SHAPE: &str = "%Y-%m-%d %H:%M:%S";
+    if convert::is_photo(file) {
+        if let Some(t) = photo::exif(file).taken.filter(|t| t.len() == 19 && t.is_ascii()) {
+            return format!("{}-{}-{}", &t[..4], &t[5..7], &t[8..]);
+        }
+    } else if let Some(ffprobe) = &app.tools.ffprobe {
+        let out = Command::new(ffprobe).args(["-v", "error", "-show_entries", "format_tags=creation_time", "-of", "csv=p=0"]).arg(file).output();
+        if let Some(date) = out.ok().and_then(|o| DateTime::parse_from_rfc3339(String::from_utf8_lossy(&o.stdout).trim()).ok()) {
+            return date.with_timezone(&Local).format(SHAPE).to_string();
+        }
+    }
+    let date = modified_ms.and_then(DateTime::from_timestamp_millis).map(|d| d.with_timezone(&Local)).unwrap_or_else(Local::now);
+    date.format(SHAPE).to_string()
+}
+
+/// The uploaded file in the folder with this id.
+fn upload(app: &App, id: &str) -> Option<PathBuf> {
+    if !safe_id(id) {
+        return None;
+    }
+    fs::read_dir(app.data.join("uploads").join(id)).ok()?.flatten().map(|e| e.path())
+        // Names with a leading dot are our own, such as the thumbnail.
+        .find(|p| !convert::file_name(p).starts_with('.') && (convert::is_video(p) || convert::is_photo(p)))
+}
+
+fn result_file(app: &App, name: &str) -> Option<PathBuf> {
+    let plain = !name.is_empty() && !name.starts_with('.') && !name.contains(['/', '\\']);
+    Some(app.data.join("results").join(name)).filter(|p| plain && p.is_file())
+}
+
+fn state(app: &App) -> Value {
+    let mut files: Vec<(String, Value)> = fs::read_dir(app.data.join("uploads")).into_iter().flatten().flatten().filter_map(|e| {
+        let id = e.file_name().into_string().ok()?;
+        let file = upload(app, &id)?;
+        // The date is written last: without it the upload is still being handled.
+        let date = fs::read_to_string(e.path().join(".date")).ok()?;
+        let size = file.metadata().ok()?.len();
+        Some((date.clone(), json!({ "id": id, "name": convert::file_name(&file), "date": date, "size": size, "photo": convert::is_photo(&file) })))
+    }).collect();
+    files.sort_by(|a, b| a.0.cmp(&b.0));
+    let mut results: Vec<(u128, Value)> = fs::read_dir(app.data.join("results")).into_iter().flatten().flatten().filter_map(|e| {
+        let meta = e.metadata().ok()?;
+        let made = meta.modified().ok()?.duration_since(UNIX_EPOCH).ok()?.as_millis();
+        Some((made, json!({ "name": e.file_name().into_string().ok()?, "size": meta.len() })))
+    }).collect();
+    results.sort_by_key(|r| std::cmp::Reverse(r.0));
+    let music = fs::read_dir(app.data.join("music")).ok().and_then(|mut d| d.next()).and_then(|e| e.ok()).map(|e| e.file_name().to_string_lossy().into_owned());
+    let p = app.progress.lock().unwrap();
+    json!({
+        "files": files.into_iter().map(|f| f.1).collect::<Vec<_>>(),
+        "results": results.into_iter().map(|r| r.1).collect::<Vec<_>>(),
+        "music": music,
+        "job": { "running": p.running, "status": p.status, "encoder": p.encoder, "done": p.done, "total": p.total,
+                 "log": p.log, "question": p.question.as_ref().map(|q| q.0.clone()) },
+    })
+}
+
+fn make(app: &Arc<App>, wanted: &Value) -> Reply {
+    let ids: Vec<&str> = wanted["ids"].as_array().map(|a| a.iter().filter_map(Value::as_str).collect()).unwrap_or_default();
+    let sources: Vec<PathBuf> = ids.iter().filter_map(|id| upload(app, id)).collect();
+    if sources.is_empty() || sources.len() != ids.len() {
+        return Err(wrong("Voeg eerst video's of foto's toe."));
+    }
+    let flag = |name: &str| wanted[name].as_bool().unwrap_or(false);
+    let number = |name: &str, default: u64| wanted[name].as_u64().unwrap_or(default);
+    let (width, height) = *convert::SIZES.get(number("format", 0) as usize).unwrap_or(&convert::SIZES[0]);
+    let quality = match number("quality", 0) {
+        1 => Quality::High,
+        2 => Quality::Best,
+        _ => Quality::Normal,
+    };
+    let music = fs::read_dir(app.data.join("music")).ok().and_then(|mut d| d.next()).and_then(|e| e.ok()).map(|e| convert::Music {
+        path: e.path(),
+        volume: number("music_volume", 40).min(100) as u32,
+        video_volume: number("video_volume", 100).min(100) as u32,
+    });
+    let seconds = (number("seconds", convert::PHOTO_SECONDS.into()) as u32)
+        .clamp(*convert::PHOTO_SECONDS_RANGE.start(), *convert::PHOTO_SECONDS_RANGE.end());
+    let title = wanted["title"].as_str().unwrap_or("").trim().chars().take(convert::TITLE_LENGTH).collect::<String>();
+    let combine = flag("combine");
+    let job = Job {
+        destination: app.data.join("results"),
+        temp: app.data.join("temp"),
+        fill: flag("fill"),
+        combine,
+        seconds: vec![seconds; sources.len()],
+        music,
+        output: Output { width, height, quality },
+        control: Default::default(),
+        gpu: flag("card"),
+        encoders: if flag("card") { convert::CARD_ENCODERS.to_vec() } else { Vec::new() },
+        card_fails_at: None,
+        edits: Vec::new(),
+        fade: flag("fade"),
+        title: (combine && !title.is_empty()).then(|| convert::Title { text: title, on_picture: flag("title_on_picture") }),
+        limit: None,
+        sources,
+    };
+    let cancel = Arc::new(AtomicBool::new(false));
+    {
+        let mut p = app.progress.lock().unwrap();
+        if p.running {
+            return Err((409, "Er wordt al een video gemaakt.".into()));
+        }
+        *p = Progress { running: true, total: job.sources.len() + usize::from(combine), ..Default::default() };
+        if !job.gpu {
+            p.encoder = Msg::MadeByProcessor.text(Lang::Nl);
+        }
+        *app.cancel.lock().unwrap() = cancel.clone();
+    }
+    let app = app.clone();
+    std::thread::spawn(move || {
+        let run = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            convert::process(&job, &app.tools, &cancel, &|event| follow(&app, event));
+        }));
+        let mut p = app.progress.lock().unwrap();
+        if run.is_err() {
+            p.status = Msg::Unexpected.text(Lang::Nl);
+        }
+        p.running = false;
+        p.question = None;
+    });
+    Ok(())
+}
+
+fn follow(app: &App, event: Event) {
+    let nl = |m: Msg| m.text(Lang::Nl);
+    let mut p = app.progress.lock().unwrap();
+    match event {
+        Event::Ask { name, reason, reply } => p.question = Some((nl(Msg::AskSkip { name, reason: Box::new(reason) }), reply)),
+        Event::Status(m) => p.status = nl(m),
+        Event::Encoder(m) => p.encoder = nl(m),
+        Event::Log(m) => {
+            let line = nl(m);
+            println!("{line}");
+            p.log.push(line);
+        }
+        Event::Progress(n) => p.done = n,
+        Event::Finished { ok, failed, cancelled } => {
+            p.status = nl(if cancelled { Msg::CancelledStatus { ok, failed } } else { Msg::DoneStatus { ok, failed } });
+        }
+    }
+}
+
+fn thumb(app: &App, request: Request, id: &str) {
+    let Some(source) = upload(app, id) else { return text(request, 404, "text/plain", String::new()) };
+    let target = source.with_file_name(".thumb.jpg");
+    if !target.exists() {
+        let partial = app.data.join("temp").join(format!("{}.jpg", convert::random_id()));
+        let made = Command::new(&app.tools.ffmpeg).args(["-hide_banner", "-loglevel", "error", "-y", "-i"]).arg(&source)
+            .args(["-frames:v", "1", "-vf", "scale=160:160:force_original_aspect_ratio=increase,crop=160:160"]).arg(&partial).status();
+        if made.is_ok_and(|s| s.success()) {
+            let _ = fs::rename(&partial, &target);
+        }
+        let _ = fs::remove_file(&partial);
+    }
+    match File::open(&target) {
+        Ok(file) => {
+            let _ = request.respond(Response::from_file(file).with_header(header("Content-Type", "image/jpeg"))
+                .with_header(header("Cache-Control", "max-age=86400")));
+        }
+        Err(_) => text(request, 404, "text/plain", String::new()),
+    }
+}
+
+/// "bytes=a-b" as first and last byte of a file of this length.
+fn byte_range(range: &str, length: u64) -> Option<(u64, u64)> {
+    let (first, last) = range.strip_prefix("bytes=")?.split_once('-')?;
+    let end = length.checked_sub(1)?;
+    let (first, last) = if first.is_empty() {
+        (length.saturating_sub(last.parse().ok()?), end)
+    } else {
+        (first.parse().ok()?, if last.is_empty() { end } else { last.parse::<u64>().ok()?.min(end) })
+    };
+    (first <= last).then_some((first, last))
+}
+
+/// Sends a result. Phones only play a video when parts of it can be asked for.
+fn download(app: &App, request: Request, name: &str, inline: bool) {
+    let opened = result_file(app, name).and_then(|p| File::open(p).ok());
+    let Some((mut file, length)) = opened.and_then(|f| f.metadata().ok().map(|m| (f, m.len()))) else {
+        return text(request, 404, "text/plain", "Niet gevonden".into());
+    };
+    let range = request.headers().iter().find(|h| h.field.equiv("Range")).and_then(|h| byte_range(h.value.as_str(), length));
+    let (code, first, count) = range.map_or((200, 0, length), |(a, b)| (206, a, b - a + 1));
+    if file.seek(SeekFrom::Start(first)).is_err() {
+        return text(request, 500, "text/plain", String::new());
+    }
+    let how = if inline { "inline" } else { "attachment" };
+    let mut headers = vec![
+        header("Content-Type", "video/mp4"),
+        header("Accept-Ranges", "bytes"),
+        header("Content-Disposition", &format!("{how}; filename*=UTF-8''{}", percent_encode(name))),
+    ];
+    if code == 206 {
+        headers.push(header("Content-Range", &format!("bytes {first}-{}/{length}", first + count - 1)));
+    }
+    let response = Response::new(code.into(), headers, file.take(count), Some(count as usize), None)
+        .with_chunked_threshold(usize::MAX);
+    let _ = request.respond(response);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn names_from_the_browser_stay_inside_their_folder() {
+        assert_eq!(safe_name("../../etc/a.mp4").as_deref(), Some("a.mp4"));
+        assert_eq!(safe_name("C:\\x\\foto é.JPG").as_deref(), Some("foto é.JPG"));
+        assert_eq!(safe_name(".."), None);
+        assert_eq!(safe_name(".date"), None);
+        assert!(!safe_id("../../../../../../../../../../.."));
+    }
+
+    #[test]
+    fn parts_of_a_file_can_be_asked_for() {
+        assert_eq!(byte_range("bytes=0-1", 10), Some((0, 1)));
+        assert_eq!(byte_range("bytes=5-", 10), Some((5, 9)));
+        assert_eq!(byte_range("bytes=-3", 10), Some((7, 9)));
+        assert_eq!(byte_range("bytes=10-", 10), None);
+    }
+
+    #[test]
+    fn password_header_is_encoded_like_the_browser_does() {
+        assert_eq!(base64(b"momentreel:ab"), "bW9tZW50cmVlbDphYg==");
+    }
+}

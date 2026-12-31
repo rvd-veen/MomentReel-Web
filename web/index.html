@@ -1,0 +1,274 @@
+<!doctype html>
+<html lang="nl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MomentReel</title>
+<style>
+  :root { --bg:#f5f5f7; --card:#fff; --text:#1d1d1f; --soft:#6e6e73; --line:#e3e3e8; --accent:#0a66d6; }
+  @media (prefers-color-scheme: dark) { :root { --bg:#111113; --card:#1c1c1f; --text:#f2f2f4; --soft:#a1a1a8; --line:#303036; --accent:#4c9bff; } }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--bg); color:var(--text); font:16px/1.4 system-ui, sans-serif; }
+  main { max-width:640px; margin:0 auto; padding:12px; }
+  h1 { font-size:22px; margin:6px 0 12px; }
+  h2 { font-size:16px; margin:0 0 10px; }
+  section { background:var(--card); border-radius:14px; padding:14px; margin-bottom:12px; }
+  button, .button, select, input[type=text], input[type=number] { font:inherit; color:var(--text); background:var(--card); border:1px solid var(--line); border-radius:10px; padding:9px 12px; }
+  button, .button { cursor:pointer; text-decoration:none; display:inline-block; }
+  button:disabled { opacity:.4; cursor:default; }
+  .main { width:100%; background:var(--accent); border-color:var(--accent); color:#fff; font-weight:600; padding:13px; }
+  .row { display:flex; gap:8px; align-items:center; flex-wrap:wrap; }
+  .soft { color:var(--soft); font-size:14px; }
+  ul { list-style:none; padding:0; margin:8px 0 0; }
+  li { display:flex; gap:10px; align-items:center; padding:8px 0; border-top:1px solid var(--line); }
+  li img { width:52px; height:52px; border-radius:8px; object-fit:cover; background:var(--line); flex:none; }
+  li .name { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  li button, li .button { padding:6px 10px; }
+  label.field { display:flex; justify-content:space-between; align-items:center; gap:10px; margin:10px 0; }
+  input[type=text] { flex:1; min-width:0; }
+  input[type=number] { width:80px; }
+  progress { width:100%; height:12px; }
+  video { width:100%; max-height:60vh; margin-top:10px; border-radius:10px; background:#000; }
+  .error { color:#d93025; }
+  [hidden] { display:none !important; }
+</style>
+</head>
+<body>
+<main>
+  <h1>MomentReel</h1>
+
+  <section>
+    <h2>1. Video's en foto's</h2>
+    <label class="button">+ Toevoegen
+      <input id="add" type="file" multiple hidden accept="video/*,image/jpeg,image/png,image/webp,image/bmp,.mkv,.avi,.wmv,.3gp">
+    </label>
+    <div id="uploading" class="soft" role="status"></div>
+    <div id="error" class="error" role="alert"></div>
+    <div id="sorting" class="row" hidden style="margin-top:10px">
+      <select id="sort" aria-label="Sorteren">
+        <option value="">Sorteren…</option><option value="old">Oudste eerst</option><option value="new">Nieuwste eerst</option><option value="name">Op naam</option>
+      </select>
+      <button id="clear">Lijst legen</button>
+      <span id="total" class="soft"></span>
+    </div>
+    <ul id="files"></ul>
+  </section>
+
+  <section>
+    <h2>2. Instellingen</h2>
+    <label class="field">Waarvoor?
+      <select id="format">
+        <option value="0">Memory ball (480×480)</option><option value="1">Vierkant 720×720</option><option value="2">Vierkant 1080×1080</option>
+        <option value="3">Tv 1280×720</option><option value="4">Tv 1920×1080</option><option value="5">Telefoon 1080×1920</option>
+      </select>
+    </label>
+    <label class="field">Kwaliteit
+      <select id="quality"><option value="0">Normaal</option><option value="1">Hoog</option><option value="2">Beste</option></select>
+    </label>
+    <label class="field">Samenvoegen tot één video <input id="combine" type="checkbox" checked></label>
+    <label class="field">Beeld vullen (randen wegsnijden) <input id="fill" type="checkbox"></label>
+    <label class="field">Zachte overgangen <input id="fade" type="checkbox"></label>
+    <label class="field">Seconden per foto <input id="seconds" type="number" min="1" max="60" value="4"></label>
+    <label class="field">Titel <input id="title" type="text" maxlength="40" placeholder="niet verplicht"></label>
+    <label class="field">Titel op de eerste foto <input id="title_on_picture" type="checkbox"></label>
+    <div class="row">
+      <label class="button">Muziek kiezen <input id="music" type="file" hidden accept="audio/*"></label>
+      <span id="musicname" class="soft"></span>
+      <button id="nomusic" hidden>Weg</button>
+    </div>
+    <label class="field">Muziek volume <input id="music_volume" type="range" min="0" max="100" value="40"></label>
+    <label class="field">Videogeluid volume <input id="video_volume" type="range" min="0" max="100" value="100"></label>
+    <label class="field">Videokaart gebruiken <input id="card" type="checkbox" checked></label>
+    <div class="soft">Lukt de videokaart niet, dan doet de processor het. Speelt de memory ball het resultaat niet af, zet dit dan uit.</div>
+  </section>
+
+  <section>
+    <button id="make" class="main" disabled>Maak video</button>
+    <div id="job" hidden style="margin-top:12px">
+      <progress id="bar" max="1" value="0"></progress>
+      <div id="status" role="status"></div>
+      <div id="encoder" class="soft"></div>
+      <div id="question" hidden>
+        <p id="asked"></p>
+        <div class="row"><button data-answer="skip">Overslaan</button><button data-answer="skipall">Alles overslaan</button><button data-answer="stop">Stoppen</button></div>
+      </div>
+      <button id="stop">Stoppen</button>
+      <details><summary class="soft">Meldingen</summary><div id="log" class="soft" style="white-space:pre-wrap"></div></details>
+    </div>
+  </section>
+
+  <section id="made" hidden>
+    <h2>3. Downloaden</h2>
+    <video id="player" controls playsinline hidden></video>
+    <ul id="results"></ul>
+  </section>
+</main>
+<script>
+const $ = id => document.getElementById(id);
+const settings = ['format','quality','combine','fill','fade','seconds','title','title_on_picture','music_volume','video_volume','card'];
+let order = [], files = new Map(), state = null, uploading = false, timer, shown = '';
+
+function remember() {
+  try {
+    const values = {};
+    for (const id of settings) values[id] = $(id).type === 'checkbox' ? $(id).checked : $(id).value;
+    localStorage.setItem('momentreel', JSON.stringify({ order, values }));
+  } catch (e) {}
+}
+function restore() {
+  try {
+    const saved = JSON.parse(localStorage.getItem('momentreel'));
+    order = saved.order || [];
+    for (const [id, v] of Object.entries(saved.values)) if (settings.includes(id)) $(id)[$(id).type === 'checkbox' ? 'checked' : 'value'] = v;
+  } catch (e) {}
+}
+
+const size = n => n >= 1e9 ? (n / 1e9).toFixed(1) + ' GB' : (n / 1e6).toFixed(1) + ' MB';
+
+async function send(url, body) {
+  const reply = await fetch(url, { method: 'POST', headers: { 'X-MomentReel': '1' }, body });
+  if (!reply.ok) throw new Error((await reply.json().catch(() => ({}))).error || 'Dat lukte niet (' + reply.status + ')');
+}
+async function act(url, body) {
+  $('error').textContent = '';
+  try { await send(url, body); } catch (e) { $('error').textContent = e.message; }
+  await refresh();
+}
+function upload(url, file, label) {
+  return new Promise((done, fail) => {
+    const x = new XMLHttpRequest();
+    x.open('POST', url);
+    x.setRequestHeader('X-MomentReel', '1');
+    x.upload.onprogress = e => { if (e.lengthComputable) $('uploading').textContent = label + ' ' + Math.round(100 * e.loaded / e.total) + '%'; };
+    x.onload = () => {
+      if (x.status === 200) return done();
+      let message = 'Uploaden lukte niet (' + x.status + ')';
+      try { message = JSON.parse(x.responseText).error || message; } catch (e) {}
+      fail(new Error(message));
+    };
+    x.onerror = () => fail(new Error('Geen verbinding tijdens het uploaden.'));
+    x.send(file);
+  });
+}
+
+function button(text, label, click, disabled) {
+  const b = document.createElement('button');
+  b.textContent = text; b.setAttribute('aria-label', label); b.onclick = click; b.disabled = !!disabled;
+  return b;
+}
+function row(...parts) { const li = document.createElement('li'); li.append(...parts); return li; }
+function named(name, detail) {
+  const box = document.createElement('div'); box.className = 'name'; box.textContent = name;
+  const small = document.createElement('div'); small.className = 'soft'; small.textContent = detail;
+  box.append(small); return box;
+}
+function move(i, by) {
+  [order[i], order[i + by]] = [order[i + by], order[i]];
+  remember(); draw(true);
+}
+
+function draw(force) {
+  if (!state) return;
+  const running = state.job.running;
+  const key = JSON.stringify([order, state.files.map(f => f.id), state.results, running]);
+  if (force || key !== shown) {
+    shown = key;
+    $('files').replaceChildren(...order.map((id, i) => {
+      const f = files.get(id);
+      const img = document.createElement('img');
+      img.src = '/api/thumb?id=' + id; img.alt = ''; img.loading = 'lazy';
+      return row(img, named(f.name, f.date.slice(8, 10) + '-' + f.date.slice(5, 7) + '-' + f.date.slice(0, 4) + ' · ' + size(f.size)),
+        button('↑', 'Eerder in de video', () => move(i, -1), i === 0),
+        button('↓', 'Later in de video', () => move(i, 1), i === order.length - 1),
+        button('✕', 'Verwijderen', () => act('/api/delete?id=' + id), running));
+    }));
+    $('results').replaceChildren(...state.results.map(r => {
+      const link = document.createElement('a');
+      link.className = 'button'; link.textContent = 'Download';
+      link.href = '/api/download?name=' + encodeURIComponent(r.name); link.download = r.name;
+      return row(named(r.name, size(r.size)),
+        button('▶', 'Afspelen', () => { $('player').src = link.href + '&inline=1'; $('player').hidden = false; $('player').play(); }),
+        link,
+        button('✕', 'Verwijderen', () => { if (confirm('Deze gemaakte video verwijderen?')) { $('player').hidden = true; $('player').removeAttribute('src'); act('/api/delete-result?name=' + encodeURIComponent(r.name)); } }));
+    }));
+  }
+  $('made').hidden = !state.results.length;
+  $('sorting').hidden = !order.length;
+  $('clear').disabled = running;
+  $('total').textContent = order.length + (order.length === 1 ? ' bestand, ' : ' bestanden, samen ') + size(state.files.reduce((n, f) => n + f.size, 0));
+  $('musicname').textContent = state.music || 'Geen muziek';
+  $('nomusic').hidden = !state.music;
+  $('make').disabled = running || uploading || !order.length;
+  const j = state.job;
+  $('job').hidden = !j.status && !running;
+  $('bar').value = j.total ? j.done / j.total : 0;
+  $('status').textContent = j.status;
+  $('encoder').textContent = j.encoder;
+  $('log').textContent = j.log.join('\n');
+  $('stop').hidden = !running;
+  $('question').hidden = !j.question;
+  $('asked').textContent = j.question || '';
+}
+
+async function refresh() {
+  clearTimeout(timer);
+  try {
+    const reply = await fetch('/api/state');
+    if (!reply.ok) throw 0;
+    state = await reply.json();
+    files = new Map(state.files.map(f => [f.id, f]));
+    // Keep the chosen order; new files go to the end, oldest first.
+    order = order.filter(id => files.has(id));
+    for (const f of state.files) if (!order.includes(f.id)) order.push(f.id);
+    remember(); draw();
+  } catch (e) {
+    $('error').textContent = 'Geen verbinding met de server.';
+  }
+  timer = setTimeout(refresh, state && state.job.running ? 1000 : 5000);
+}
+
+$('add').onchange = async () => {
+  const chosen = [...$('add').files];
+  $('add').value = ''; $('error').textContent = ''; uploading = true; draw();
+  const problems = [];
+  for (const [i, file] of chosen.entries()) {
+    try {
+      await upload('/api/upload?name=' + encodeURIComponent(file.name) + '&modified=' + file.lastModified, file, `${i + 1} van ${chosen.length}: ${file.name}`);
+    } catch (e) { problems.push(file.name + ': ' + e.message); }
+    await refresh();
+  }
+  uploading = false; $('uploading').textContent = ''; $('error').textContent = problems.join(' '); draw();
+};
+$('music').onchange = async () => {
+  const file = $('music').files[0];
+  if (!file) return;
+  $('music').value = ''; $('error').textContent = '';
+  try { await upload('/api/music?name=' + encodeURIComponent(file.name), file, file.name); }
+  catch (e) { $('error').textContent = e.message; }
+  $('uploading').textContent = ''; await refresh();
+};
+$('nomusic').onclick = () => act('/api/remove-music');
+$('clear').onclick = () => { if (confirm('Alle geüploade bestanden van de server verwijderen? Je eigen originelen blijven.')) act('/api/clear'); };
+$('sort').onchange = () => {
+  const by = $('sort').value;
+  $('sort').value = '';
+  if (!by) return;
+  order.sort((a, b) => by === 'name' ? files.get(a).name.localeCompare(files.get(b).name, 'nl', { numeric: true })
+    : (by === 'old' ? 1 : -1) * files.get(a).date.localeCompare(files.get(b).date));
+  remember(); draw(true);
+};
+$('make').onclick = () => {
+  const wanted = { ids: order };
+  for (const id of settings) wanted[id] = $(id).type === 'checkbox' ? $(id).checked : $(id).value;
+  for (const id of ['format','quality','seconds','music_volume','video_volume']) wanted[id] = Number(wanted[id]);
+  $('make').disabled = true;
+  act('/api/make', JSON.stringify(wanted));
+};
+$('stop').onclick = () => act('/api/stop');
+for (const b of document.querySelectorAll('[data-answer]')) b.onclick = () => act('/api/answer?a=' + b.dataset.answer);
+for (const id of settings) $(id).onchange = remember;
+restore();
+refresh();
+</script>
+</body>
+</html>
