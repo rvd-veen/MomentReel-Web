@@ -4,6 +4,7 @@ use chrono::{DateTime, Local};
 use momentreel_web::convert::{self, Answer, Event, Job, Output, Quality, Tools};
 use momentreel_web::i18n::{Lang, Msg};
 use momentreel_web::photo;
+use momentreel_web::tunes;
 use serde_json::{json, Value};
 use std::collections::hash_map::DefaultHasher;
 use std::fs::{self, File};
@@ -222,6 +223,11 @@ fn handle(app: &Arc<App>, mut request: Request) {
             Err((code, nl, en)) => text(request, code, "application/json", json!({ "error": pick(lang, &nl, &en) }).to_string()),
         },
         (Method::Get, "/api/thumb") => thumb(app, request, &query(&url, "id")),
+        (Method::Get, "/api/music-file") => {
+            let file = music_file(app);
+            let name = file.as_ref().map_or_else(String::new, |f| convert::file_name(f));
+            send_video(request, file, &name, true);
+        }
         (Method::Get, "/api/source") => source(app, request, &query(&url, "id")),
         (Method::Get, "/api/preview") => preview(app, request, &query(&url, "path")),
         (Method::Get, "/api/download") => download(app, request, &query(&url, "name"), query(&url, "inline") == "1"),
@@ -309,6 +315,13 @@ fn post(app: &Arc<App>, request: &mut Request, path: &str, url: &str) -> Reply {
             }
             clear_folder(&app.data.join("music"))?;
             receive(app, request, &app.data.join("music").join(name))
+        }
+        "/api/tune" => {
+            idle(app)?;
+            let index = query(url, "id").parse::<usize>().ok().filter(|i| *i < tunes::TUNES.len()).ok_or_else(unknown)?;
+            let made = tunes::file(&app.data.join("tunes"), index, query(url, "lang") == "en").map_err(broken)?;
+            clear_folder(&app.data.join("music"))?;
+            symlink(&made, &app.data.join("music").join(made.file_name().unwrap_or_default())).map_err(broken)
         }
         "/api/remove-music" => {
             idle(app)?;
@@ -620,7 +633,8 @@ fn state(app: &App, lang: Lang) -> Value {
             measured.push((convert::is_photo(&file), w, h));
         }
         let source = fs::read_to_string(e.path().join(".source")).unwrap_or_default();
-        Some(json!({ "source": source, "id": id, "name": convert::file_name(&file), "date": date, "size": size, "photo": convert::is_photo(&file), "local": file.is_symlink() }))
+        Some(json!({ "source": source, "id": id, "name": convert::file_name(&file), "date": date, "size": size, "photo": convert::is_photo(&file), "local": file.is_symlink(),
+            "seconds": if convert::is_photo(&file) { None } else { seconds_of(app, &e.path().join(".seconds"), &file) } }))
     }).collect();
     estimate_by_number(&mut files);
     let text = |v: &Value, key: &str| v[key].as_str().unwrap_or_default().to_string();
@@ -647,6 +661,8 @@ fn state(app: &App, lang: Lang) -> Value {
         "files": files,
         "results": results.into_iter().map(|r| r.1).collect::<Vec<_>>(),
         "music": music,
+        "music_seconds": music_file(app).and_then(|f| convert::length(&app.tools, &f)),
+        "tunes": tunes::TUNES.iter().map(|t| if lang == Lang::En { t.name.1 } else { t.name.0 }).collect::<Vec<_>>(),
         "demo": p.demo.as_deref().map(convert::file_name),
         "job": { "running": p.running, "status": p.status.as_ref().map_or_else(String::new, |s| s.text(lang)),
                  "encoder": p.encoder.as_ref().map_or_else(String::new, |m| m.text(lang)), "failed": failed,
@@ -674,6 +690,21 @@ fn edit_of(wanted: &Value) -> convert::Edit {
 }
 
 /// The file itself, to look at while changing it.
+/// The chosen background music.
+fn music_file(app: &App) -> Option<PathBuf> {
+    fs::read_dir(app.data.join("music")).ok()?.next()?.ok().map(|e| e.path())
+}
+
+/// Length in seconds, asked once and remembered beside the file.
+fn seconds_of(app: &App, known: &Path, file: &Path) -> Option<f64> {
+    let text = fs::read_to_string(known).unwrap_or_else(|_| {
+        let text = convert::length(&app.tools, file).map_or_else(String::new, |s| s.to_string());
+        let _ = fs::write(known, &text);
+        text
+    });
+    text.parse().ok()
+}
+
 fn source(app: &App, request: Request, id: &str) {
     let file = upload(app, id);
     let name = file.as_ref().and_then(|f| f.file_name()).map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
@@ -698,6 +729,9 @@ fn make(app: &Arc<App>, wanted: &Value) -> Reply {
         path: e.path(),
         volume: number("music_volume", 40).min(100) as u32,
         video_volume: number("video_volume", 100).min(100) as u32,
+        fade_in: wanted["music_fade_in"].as_bool().unwrap_or(true),
+        fade_out: wanted["music_fade_out"].as_bool().unwrap_or(true),
+        repeat: wanted["music_repeat"].as_bool().unwrap_or(true),
     });
     let seconds = (number("seconds", convert::PHOTO_SECONDS.into()) as u32)
         .clamp(*convert::PHOTO_SECONDS_RANGE.start(), *convert::PHOTO_SECONDS_RANGE.end());
@@ -837,6 +871,11 @@ fn content_type(name: &str) -> &'static str {
         "webp" => "image/webp",
         "bmp" => "image/bmp",
         "mov" => "video/quicktime",
+        "wav" => "audio/wav",
+        "mp3" => "audio/mpeg",
+        "m4a" | "aac" => "audio/mp4",
+        "ogg" | "opus" => "audio/ogg",
+        "flac" => "audio/flac",
         "webm" => "video/webm",
         _ => "video/mp4",
     }

@@ -26,6 +26,13 @@
   .main { width:100%; background:var(--button); border-color:var(--button); color:#fff; font-weight:600; padding:13px; }
   .row { display:flex; gap:8px; align-items:center; flex-wrap:wrap; }
   .soft { color:var(--soft); font-size:14px; }
+  #tfiles, #tmusic { display:flex; gap:1px; margin-top:6px; }
+  #tfiles span { flex-basis:0; min-width:0; overflow:hidden; text-align:center; font-size:13px; line-height:20px; border-radius:4px; background:var(--line); }
+  #tmusic { height:18px; }
+  #tmusic span { background:var(--accent); }
+  #tmusic .rise { clip-path:polygon(0 100%, 18% 0, 100% 0, 100% 100%); }
+  #tmusic .fall { clip-path:polygon(0 0, 82% 0, 100% 100%, 0 100%); }
+  #tmusic .rise.fall { clip-path:polygon(0 100%, 12% 0, 88% 0, 100% 100%); }
   .warn, .soft.warn { color:#965500; }
   @media (prefers-color-scheme: dark) { .warn, .soft.warn { color:#ffb84d; } }
   ul { list-style:none; padding:0; margin:8px 0 0; }
@@ -210,12 +217,21 @@
     <div class="row">
       <label class="button">Muziek kiezen <input id="music" type="file" hidden accept="audio/*"></label>
       <button id="pickmusic" hidden>Muziek van de server</button>
+      <select id="tune" aria-label="Muziek uit de app"><option value="">Muziek uit de app…</option></select>
       <span id="musicname" class="soft"></span>
       <button id="nomusic" hidden>Muziek weghalen</button>
     </div>
     <div id="volumes" hidden>
+    <audio id="listen" controls preload="metadata" style="width:100%;margin-top:8px"></audio>
+    <div id="timeline" aria-hidden="true"><div id="tfiles"></div><div id="tmusic"></div></div>
+    <div id="ttext" class="soft"></div>
+    <details><summary>Muziek aanpassen</summary>
     <label class="field">Volume muziek <input id="music_volume" type="range" min="0" max="100" value="40"></label>
     <label class="field">Volume van je video's <input id="video_volume" type="range" min="0" max="100" value="100"></label>
+    <label class="field">Muziek zacht beginnen <input id="music_fade_in" type="checkbox" checked></label>
+    <label class="field">Muziek zacht eindigen <input id="music_fade_out" type="checkbox" checked></label>
+    <label class="field">Herhalen als het nummer korter is <input id="music_repeat" type="checkbox" checked></label>
+    </details>
     </div>
     <label class="field">Belasting server
       <select id="load"><option value="2">Vol (snelst)</option><option value="1">Half</option><option value="0">Rustig (traagst)</option></select>
@@ -297,7 +313,7 @@
 </main>
 <script>
 const $ = id => document.getElementById(id);
-const settings = ['device','platform','format','quality','combine','fill','fade','seconds','title','title_on_picture','music_volume','video_volume','card','load'];
+const settings = ['device','platform','format','quality','combine','fill','fade','seconds','title','title_on_picture','music_volume','video_volume','music_fade_in','music_fade_out','music_repeat','card','load'];
 let own = false, order = [], files = new Map(), state = null, uploading = false, timer, shown = '', wasRunning = false;
 
 // The page is written in Dutch; this is the English for each of its texts.
@@ -331,7 +347,7 @@ const EN = {
   'Vast formaat: 480 × 480': 'Fixed size: 480 × 480', 'Meer pixels kan de bol niet tonen.': 'The ball cannot show more pixels.', 'Aanbevolen': 'Advised', 'Voeg bestanden toe voor een advies.': 'Add files to get advice.',
   'Past bij de scherpte van je bestanden.': 'Matches the sharpness of your files.', 'Je beelden zijn vooral staand; op een liggend scherm komen er balken.': 'Your files are mostly upright; a wide screen shows bars.', 'Je beelden zijn vooral liggend; op een staand scherm komen er balken.': 'Your files are mostly wide; an upright screen shows bars.',
   'Bestanden': 'Files', 'alles in één video': 'all in one video', "losse video's": 'separate videos', 'Titel': 'Title', 'Muziek': 'Music', 'Per foto': 'Per photo', 'Belasting': 'Load',
-  'Opnieuw beginnen? De lijst, titel en muziek worden gewist. Gemaakte video’s en je eigen originelen blijven staan.': 'Start again? The list, title and music are cleared. Made videos and your own originals stay.', 'Overslaan': 'Skip', 'Zet op datum': 'Put in date order', 'Op volgorde van opname.': 'In the order they were taken.', 'niet op datum': 'not by date', 'plek geschat': 'estimated', 'Staat niet op volgorde van opnamedatum.': 'Not in the order it was taken.', 'Geschat: alleen de dag is bekend, uit de bestandsnaam.': 'Estimate: only the day is known, from the file name.', 'Geschat: geen opnamedatum, geplaatst bij het dichtstbijzijnde cameranummer.': 'Estimate: no recording date, placed next to the nearest camera number.', 'Geschat: geen opnamedatum gevonden, dus geplaatst op de datum van het bestand.': 'Estimate: no recording date found, placed by the date of the file.', 'Alles overslaan': 'Skip all', 'Stoppen': 'Stop', 'Meldingen': 'Messages',
+  'Opnieuw beginnen? De lijst, titel en muziek worden gewist. Gemaakte video’s en je eigen originelen blijven staan.': 'Start again? The list, title and music are cleared. Made videos and your own originals stay.', 'Overslaan': 'Skip', 'Muziek uit de app…': 'Music from the app…', 'Muziek uit de app': 'Music from the app', 'Muziek aanpassen': 'Adjust the music', 'Muziek zacht beginnen': 'Fade the music in', 'Muziek zacht eindigen': 'Fade the music out', 'Herhalen als het nummer korter is': 'Repeat a song that is too short', 'Zet op datum': 'Put in date order', 'Op volgorde van opname.': 'In the order they were taken.', 'niet op datum': 'not by date', 'plek geschat': 'estimated', 'Staat niet op volgorde van opnamedatum.': 'Not in the order it was taken.', 'Geschat: alleen de dag is bekend, uit de bestandsnaam.': 'Estimate: only the day is known, from the file name.', 'Geschat: geen opnamedatum, geplaatst bij het dichtstbijzijnde cameranummer.': 'Estimate: no recording date, placed next to the nearest camera number.', 'Geschat: geen opnamedatum gevonden, dus geplaatst op de datum van het bestand.': 'Estimate: no recording date found, placed by the date of the file.', 'Alles overslaan': 'Skip all', 'Stoppen': 'Stop', 'Meldingen': 'Messages',
   'Downloaden': 'Download', 'Download': 'Download',
   'Eerder in de video': 'Earlier in the video', 'Later in de video': 'Later in the video', 'Verwijderen': 'Remove', 'Afspelen': 'Play',
   'Deze gemaakte video verwijderen?': 'Delete this video?',
@@ -477,6 +493,54 @@ function move(i, by) {
   remember(); draw(true);
 }
 
+// Which file is seen while which part of the song is heard.
+let listening = '', tunesShown = '';
+const clockText = s => Math.floor(Math.round(s) / 60) + ':' + String(Math.round(s) % 60).padStart(2, '0');
+function showMusic() {
+  if (tunesShown !== lang + (state.tunes || []).length) {
+    tunesShown = lang + (state.tunes || []).length;
+    $('tune').replaceChildren(new Option(T('Muziek uit de app…'), ''), ...(state.tunes || []).map((name, i) => new Option(name, i)));
+  }
+  $('tune').disabled = state.job.running;
+  if (!state.music) { listening = ''; $('listen').removeAttribute('src'); return; }
+  if (listening !== state.music) { listening = state.music; $('listen').src = '/api/music-file?v=' + encodeURIComponent(state.music); }
+  const combined = $('combine').checked;
+  const parts = combined && $('title').value.trim() ? [{ name: T('Titel'), lasts: 3 }] : [];
+  for (const id of order) {
+    const f = files.get(id), e = edits[id] || {};
+    if (!f) return;
+    const lasts = f.photo ? Number($('seconds').value) : f.seconds ? Math.max(0, Math.min(e.end ?? f.seconds, f.seconds) - (e.start || 0)) / (e.speed || 1) : null;
+    if (lasts === null) { $('timeline').hidden = true; $('ttext').textContent = ''; return; }
+    parts.push({ name: f.name, lasts });
+  }
+  const total = parts.reduce((n, p) => n + p.lasts, 0), song = state.music_seconds;
+  $('timeline').hidden = !combined || !total || !song;
+  $('ttext').textContent = '';
+  if ($('timeline').hidden) return;
+  $('tfiles').replaceChildren(...parts.map((p, i) => {
+    const block = document.createElement('span');
+    block.style.flexGrow = p.lasts; block.textContent = p.lasts / total > .05 ? i + 1 : ''; block.title = (i + 1) + ' · ' + p.name;
+    return block;
+  }));
+  const repeat = $('music_repeat').checked, end = repeat ? total : Math.min(song, total), blocks = [];
+  for (let start = 0; start < end - .01 && blocks.length < 200; start += Math.max(song, 1)) {
+    const block = document.createElement('span');
+    block.style.width = (Math.min(start + song, end) - start) / total * 100 + '%';
+    blocks.push(block);
+  }
+  if ($('music_fade_in').checked) blocks[0]?.classList.add('rise');
+  if ($('music_fade_out').checked) blocks[blocks.length - 1]?.classList.add('fall');
+  $('tmusic').replaceChildren(...blocks);
+  let from = 0;
+  const during = (parts.find(p => (from += p.lasts) > song) || parts[parts.length - 1]).name;
+  const at = clockText(song), en = lang === 'en';
+  $('ttext').textContent = song >= total - .5
+    ? (en ? `The song (${at}) is longer than your video (${clockText(total)}): it stops where the video ends.` : `Het nummer (${at}) is langer dan je video (${clockText(total)}): het stopt aan het eind van de video.`)
+    : repeat ? (en ? `The song lasts ${at} and then starts again, during ${during}.` : `Het nummer duurt ${at} en begint dan opnieuw, tijdens ${during}.`)
+    : (en ? `The music ends after ${at}, during ${during}. It is silent after that.` : `De muziek stopt na ${at}, tijdens ${during}. Daarna is ze stil.`);
+}
+$('tune').onchange = () => { const id = $('tune').value; $('tune').value = ''; if (id !== '') act('/api/tune?id=' + id); };
+
 function draw(force) {
   if (!state) return;
   const running = state.job.running;
@@ -524,6 +588,7 @@ function draw(force) {
   $('pickmusic').disabled = running;
   $('nomusic').hidden = !state.music;
   $('volumes').hidden = !state.music;
+  showMusic();
   $('empty').hidden = !!order.length || uploading;
   if (!uploading) $('upbar').hidden = true;
   // Only offer what has an effect.
@@ -788,6 +853,7 @@ $('new').onclick = async () => {
   if (order.length && !confirm(T('Opnieuw beginnen? De lijst, titel en muziek worden gewist. Gemaakte video’s en je eigen originelen blijven staan.'))) return;
   preset(0);
   for (const [id, v] of Object.entries({ title: '', music_volume: '40', video_volume: '100' })) $(id).value = v;
+  for (const id of ['music_fade_in','music_fade_out','music_repeat']) $(id).checked = true;
   $('combine').checked = true; $('title_on_picture').checked = false;
   order = []; own = false; $('player').hidden = true; $('player').removeAttribute('src');
   remember(); await act('/api/new'); draw(true);

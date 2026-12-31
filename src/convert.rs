@@ -21,6 +21,11 @@ pub struct Music {
     pub path: PathBuf,
     pub volume: u32,
     pub video_volume: u32,
+    /// Let the music rise at the start, and fall away at the end.
+    pub fade_in: bool,
+    pub fade_out: bool,
+    /// Start the song again when it is shorter than the video; otherwise it just ends.
+    pub repeat: bool,
 }
 
 /// Picture sizes on offer. The first is the Crystal Ball and the default.
@@ -879,14 +884,27 @@ pub fn recommended(files: &[(bool, u32, u32)]) -> Option<(u32, u32)> {
     })
 }
 
-/// Lays the music under a finished video: repeated when it is too short, faded out at the end.
-/// The picture is copied as it is.
-pub fn music_args(video: &Path, target: &Path, music: &Music, audio: bool, length: Option<f64>) -> Vec<OsString> {
+pub const FADE_IN: f64 = 1.5;
+pub const FADE_OUT: f64 = 2.0;
+
+/// Lays the music under a finished video. The picture is copied as it is.
+pub fn music_args(video: &Path, target: &Path, music: &Music, audio: bool, length: Option<f64>, song: Option<f64>) -> Vec<OsString> {
     let volume = |percent: u32| f64::from(percent.min(100)) / 100.0;
     let mut track = format!("aformat=sample_rates=44100:channel_layouts=stereo,volume={}", volume(music.volume));
     if let Some(length) = length {
-        let fade = length.min(2.0);
-        track.push_str(&format!(",afade=t=out:st={:.3}:d={fade:.3}", length - fade));
+        // Where the music is heard last: a song that is not repeated may end before the video.
+        let end = song.filter(|s| !music.repeat && *s < length).unwrap_or(length);
+        if music.fade_in {
+            track.push_str(&format!(",afade=t=in:st=0:d={:.3}", end.min(FADE_IN)));
+        }
+        if music.fade_out {
+            let fade = end.min(FADE_OUT);
+            track.push_str(&format!(",afade=t=out:st={:.3}:d={fade:.3}", end - fade));
+        }
+    }
+    if !music.repeat {
+        // Silence after the song, so that the video is not cut off with it.
+        track.push_str(",apad");
     }
     let filter = if audio {
         format!("[0:a:0]volume={}[own];[1:a:0]{track}[music];[own][music]amix=inputs=2:duration=first:normalize=0,alimiter=limit=0.95:level=disabled[out]",
@@ -896,7 +914,10 @@ pub fn music_args(video: &Path, target: &Path, music: &Music, audio: bool, lengt
     };
     let mut args = os(&["-hide_banner", "-loglevel", "error", "-y", "-i"]);
     args.push(video.into());
-    args.extend(os(&["-stream_loop", "-1", "-i"]));
+    if music.repeat {
+        args.extend(os(&["-stream_loop", "-1"]));
+    }
+    args.push("-i".into());
     args.push(music.path.clone().into());
     args.push("-filter_complex".into());
     args.push(filter.into());
@@ -914,7 +935,7 @@ pub fn music_args(video: &Path, target: &Path, music: &Music, audio: bool, lengt
 fn add_music(job: &Job, tools: &Tools, video: &Path, cancel: &AtomicBool) -> Result<(), Failure> {
     let Some(music) = &job.music else { return Ok(()) };
     let mixed = video.with_extension("music.mp4");
-    let args = music_args(video, &mixed, music, has_audio(tools, video), length(tools, video));
+    let args = music_args(video, &mixed, music, has_audio(tools, video), length(tools, video), length(tools, &music.path));
     let result = match run(&tools.ffmpeg, &args, cancel, &job.control.pause) {
         Err(Failure::Cancelled) => Err(Failure::Cancelled),
         Ok(()) if has_content(&mixed) => std::fs::rename(&mixed, video).map_err(raw),

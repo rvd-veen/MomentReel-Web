@@ -8,6 +8,10 @@
 
 MomentReel in de browser: zet video's, foto's en muziek samen op je eigen server en download het resultaat. Proefversie 0.1.0.
 
+### Muziek
+
+Er zitten 10 muziekjes bij, door de app zelf gemaakt en vrij te gebruiken in je video's. Eigen muziek kan ook. De muziek begint en eindigt zacht en herhaalt als hij korter is dan de video (alles aan te passen). Een balk toont welk bestand op welk stuk van de muziek valt.
+
 ### Slimme volgorde
 
 Je hoeft niets te sorteren. MomentReel kijkt eerst naar de opnamedatum van de camera, dan naar datum en tijd in de bestandsnaam, dan naar het cameranummer (`DSC_0041` hoort vlak voor `DSC_0042`) en als laatste naar de datum van het bestand. Een **?** betekent dat de plek geschat is, een **!** dat jij het bestand buiten de datumvolgorde hebt gezet. **Zet op datum** zet alles terug.
@@ -124,6 +128,10 @@ De conversiecode is een kopie van die van MomentReel, dus een verbetering daar m
 ## English
 
 MomentReel in the browser: put videos, photos and music together on your own server, and download the result. Trial version 0.1.0.
+
+### Music
+
+Ten pieces come with the app, synthesised by the app itself and free to use in your videos. Your own music works too. Music fades in and out and repeats when it is shorter than the video (all adjustable). A bar shows which file falls on which part of the music.
 
 ### Smart order
 
