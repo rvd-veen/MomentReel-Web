@@ -16,6 +16,8 @@ use std::time::{Duration, UNIX_EPOCH};
 use tiny_http::{Header, Method, Request, Response, Server};
 
 const PAGE: &str = include_str!("../web/index.html");
+const LOGO: &[u8] = include_bytes!("../web/icon.svg");
+const TOUCH_ICON: &[u8] = include_bytes!("../web/icon.png");
 
 #[derive(Default)]
 struct Progress {
@@ -99,6 +101,11 @@ fn text(request: Request, code: u16, kind: &str, body: String) {
         .with_header(header("X-Content-Type-Options", "nosniff")));
 }
 
+fn picture(request: Request, kind: &str, bytes: &'static [u8]) {
+    let _ = request.respond(Response::from_data(bytes).with_header(header("Content-Type", kind))
+        .with_header(header("Cache-Control", "max-age=86400")));
+}
+
 fn base64(bytes: &[u8]) -> String {
     const SET: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
     let mut out = String::new();
@@ -173,6 +180,8 @@ fn handle(app: &Arc<App>, mut request: Request) {
     let path = url.split('?').next().unwrap_or("/").to_owned();
     match (request.method().clone(), path.as_str()) {
         (Method::Get, "/") => text(request, 200, "text/html; charset=utf-8", PAGE.into()),
+        (Method::Get, "/icon.svg") => picture(request, "image/svg+xml", LOGO),
+        (Method::Get, "/icon.png" | "/apple-touch-icon.png") => picture(request, "image/png", TOUCH_ICON),
         (Method::Get, "/api/state") => {
             let body = state(app).to_string();
             text(request, 200, "application/json", body);
@@ -441,12 +450,25 @@ fn follow(app: &App, event: Event) {
         Event::Log(m) => {
             let line = nl(m);
             println!("{line}");
+            // Folders of the server mean nothing to the person using the page.
+            let line = line.replace(&format!("{}/", app.data.join("results").display()), "");
             p.log.push(line);
         }
         Event::Progress(n) => p.done = n,
         Event::Finished { ok, failed, cancelled } => {
-            p.status = nl(if cancelled { Msg::CancelledStatus { ok, failed } } else { Msg::DoneStatus { ok, failed } });
+            p.status = outcome(ok, failed, cancelled);
         }
+    }
+}
+
+/// The last line about a job, in words that say what to do next.
+fn outcome(ok: usize, failed: usize, cancelled: bool) -> String {
+    match (cancelled, ok, failed) {
+        (true, 0, _) => "Gestopt. Er is niets opgeslagen.".into(),
+        (true, ..) => format!("Gestopt. Wat al klaar was ({ok}) staat bij Downloaden."),
+        (false, 0, _) => "Niet gelukt. Kijk bij Meldingen waarom.".into(),
+        (false, _, 0) => "Klaar! Je kunt hieronder afspelen of downloaden.".into(),
+        _ => format!("Klaar, maar {failed} niet gelukt. Kijk bij Meldingen."),
     }
 }
 

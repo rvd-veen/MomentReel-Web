@@ -1,6 +1,17 @@
+<p align="center"><img src="web/icon.svg" width="96" alt="MomentReel"></p>
+
 # MomentReel Web
 
 MomentReel in the browser: put videos, photos and music together on your own server, and download the result. Trial version 0.1.0.
+
+## How it works
+
+The page is in Dutch and works on a phone and on a computer.
+
+1. **Video's en foto's**: tap *+ Toevoegen*. Files are uploaded to your server. Change the order with ↑ ↓ or sort them.
+2. **Instellingen**: choose what the video is for, the quality, a title, music and more. Options that have no effect are greyed out or hidden.
+3. **Maken**: tap *Maak video*. You may close the page; the server keeps working.
+4. **Downloaden**: play the result in the browser or download it.
 
 ## Start
 

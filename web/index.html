@@ -4,27 +4,39 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>MomentReel</title>
+<link rel="icon" href="/icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="/icon.png">
+<meta name="apple-mobile-web-app-title" content="MomentReel">
 <style>
-  :root { --bg:#f5f5f7; --card:#fff; --text:#1d1d1f; --soft:#6e6e73; --line:#e3e3e8; --accent:#0a66d6; }
-  @media (prefers-color-scheme: dark) { :root { --bg:#111113; --card:#1c1c1f; --text:#f2f2f4; --soft:#a1a1a8; --line:#303036; --accent:#4c9bff; } }
+  :root { --button:#0a66d6; --bg:#f5f5f7; --card:#fff; --text:#1d1d1f; --soft:#6e6e73; --line:#e3e3e8; --accent:#0a66d6; }
+  @media (prefers-color-scheme: dark) { :root { --button:#1f6fd6; --bg:#111113; --card:#1c1c1f; --text:#f2f2f4; --soft:#a1a1a8; --line:#303036; --accent:#4c9bff; } }
   * { box-sizing:border-box; }
   body { margin:0; background:var(--bg); color:var(--text); font:16px/1.4 system-ui, sans-serif; }
   main { max-width:640px; margin:0 auto; padding:12px; }
-  h1 { font-size:22px; margin:6px 0 12px; }
+  header { display:flex; align-items:center; gap:12px; margin:6px 0 12px; }
+  header img { width:44px; height:44px; }
+  h1 { font-size:22px; margin:0; }
+  header p { margin:0; }
   h2 { font-size:16px; margin:0 0 10px; }
   section { background:var(--card); border-radius:14px; padding:14px; margin-bottom:12px; }
   button, .button, select, input[type=text], input[type=number] { font:inherit; color:var(--text); background:var(--card); border:1px solid var(--line); border-radius:10px; padding:9px 12px; }
-  button, .button { cursor:pointer; text-decoration:none; display:inline-block; }
+  button, .button { cursor:pointer; text-decoration:none; display:inline-flex; align-items:center; justify-content:center; min-height:44px; min-width:44px; }
+  button:focus-visible, .button:focus-within, input:focus-visible, select:focus-visible { outline:3px solid var(--accent); outline-offset:2px; }
   button:disabled { opacity:.4; cursor:default; }
-  .main { width:100%; background:var(--accent); border-color:var(--accent); color:#fff; font-weight:600; padding:13px; }
+  .main { width:100%; background:var(--button); border-color:var(--button); color:#fff; font-weight:600; padding:13px; }
   .row { display:flex; gap:8px; align-items:center; flex-wrap:wrap; }
   .soft { color:var(--soft); font-size:14px; }
   ul { list-style:none; padding:0; margin:8px 0 0; }
   li { display:flex; gap:10px; align-items:center; padding:8px 0; border-top:1px solid var(--line); }
   li img { width:52px; height:52px; border-radius:8px; object-fit:cover; background:var(--line); flex:none; }
-  li .name { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  li .name { flex:1; min-width:0; overflow-wrap:anywhere; }
+  #results li { flex-wrap:wrap; }
+  #results .name { flex-basis:100%; }
   li button, li .button { padding:6px 10px; }
-  label.field { display:flex; justify-content:space-between; align-items:center; gap:10px; margin:10px 0; }
+  @media (max-width:480px) { #files li { flex-wrap:wrap; justify-content:flex-end; } #files .name { flex-basis:calc(100% - 62px); } }
+  label.field { display:flex; justify-content:space-between; align-items:center; gap:10px; margin:4px 0; min-height:44px; }
+  label.field:has(input:disabled) { opacity:.45; }
+  input[type=checkbox] { width:22px; height:22px; flex:none; }
   input[type=text] { flex:1; min-width:0; }
   input[type=number] { width:80px; }
   progress { width:100%; height:12px; }
@@ -35,7 +47,10 @@
 </head>
 <body>
 <main>
-  <h1>MomentReel</h1>
+  <header>
+    <img src="/icon.svg" alt="">
+    <div><h1>MomentReel</h1><p class="soft">Van je video's en foto's één filmpje</p></div>
+  </header>
 
   <section>
     <h2>1. Video's en foto's</h2>
@@ -43,6 +58,8 @@
       <input id="add" type="file" multiple hidden accept="video/*,image/jpeg,image/png,image/webp,image/bmp,.mkv,.avi,.wmv,.3gp">
     </label>
     <div id="uploading" class="soft" role="status"></div>
+    <progress id="upbar" max="100" value="0" hidden></progress>
+    <p id="empty" class="soft">Nog niets toegevoegd. Kies video's of foto's (JPG, PNG, WEBP of BMP). Je originelen blijven ongewijzigd.</p>
     <div id="error" class="error" role="alert"></div>
     <div id="sorting" class="row" hidden style="margin-top:10px">
       <select id="sort" aria-label="Sorteren">
@@ -68,22 +85,26 @@
     <label class="field">Samenvoegen tot één video <input id="combine" type="checkbox" checked></label>
     <label class="field">Beeld vullen (randen wegsnijden) <input id="fill" type="checkbox"></label>
     <label class="field">Zachte overgangen <input id="fade" type="checkbox"></label>
-    <label class="field">Seconden per foto <input id="seconds" type="number" min="1" max="60" value="4"></label>
-    <label class="field">Titel <input id="title" type="text" maxlength="40" placeholder="niet verplicht"></label>
-    <label class="field">Titel op de eerste foto <input id="title_on_picture" type="checkbox"></label>
+    <label class="field" id="secondsrow">Seconden per foto <input id="seconds" type="number" min="1" max="60" value="4"></label>
+    <label class="field">Titel aan het begin <input id="title" type="text" maxlength="40" placeholder="niet verplicht"></label>
+    <label class="field">Titel over het eerste beeld <input id="title_on_picture" type="checkbox"></label>
     <div class="row">
       <label class="button">Muziek kiezen <input id="music" type="file" hidden accept="audio/*"></label>
       <span id="musicname" class="soft"></span>
-      <button id="nomusic" hidden>Weg</button>
+      <button id="nomusic" hidden>Muziek weghalen</button>
     </div>
-    <label class="field">Muziek volume <input id="music_volume" type="range" min="0" max="100" value="40"></label>
-    <label class="field">Videogeluid volume <input id="video_volume" type="range" min="0" max="100" value="100"></label>
-    <label class="field">Videokaart gebruiken <input id="card" type="checkbox" checked></label>
+    <div id="volumes" hidden>
+    <label class="field">Volume muziek <input id="music_volume" type="range" min="0" max="100" value="40"></label>
+    <label class="field">Volume van je video's <input id="video_volume" type="range" min="0" max="100" value="100"></label>
+    </div>
+    <label class="field">Sneller maken met de videokaart <input id="card" type="checkbox" checked></label>
     <div class="soft">Lukt de videokaart niet, dan doet de processor het. Speelt de memory ball het resultaat niet af, zet dit dan uit.</div>
   </section>
 
   <section>
+    <h2>3. Maken</h2>
     <button id="make" class="main" disabled>Maak video</button>
+    <div id="hint" class="soft" style="margin-top:8px"></div>
     <div id="job" hidden style="margin-top:12px">
       <progress id="bar" max="1" value="0"></progress>
       <div id="status" role="status"></div>
@@ -93,12 +114,12 @@
         <div class="row"><button data-answer="skip">Overslaan</button><button data-answer="skipall">Alles overslaan</button><button data-answer="stop">Stoppen</button></div>
       </div>
       <button id="stop">Stoppen</button>
-      <details><summary class="soft">Meldingen</summary><div id="log" class="soft" style="white-space:pre-wrap"></div></details>
+      <details id="details"><summary class="soft" style="padding:10px 0">Meldingen</summary><div id="log" class="soft" style="white-space:pre-wrap"></div></details>
     </div>
   </section>
 
   <section id="made" hidden>
-    <h2>3. Downloaden</h2>
+    <h2>4. Downloaden</h2>
     <video id="player" controls playsinline hidden></video>
     <ul id="results"></ul>
   </section>
@@ -106,7 +127,7 @@
 <script>
 const $ = id => document.getElementById(id);
 const settings = ['format','quality','combine','fill','fade','seconds','title','title_on_picture','music_volume','video_volume','card'];
-let order = [], files = new Map(), state = null, uploading = false, timer, shown = '';
+let order = [], files = new Map(), state = null, uploading = false, timer, shown = '', wasRunning = false;
 
 function remember() {
   try {
@@ -123,7 +144,7 @@ function restore() {
   } catch (e) {}
 }
 
-const size = n => n >= 1e9 ? (n / 1e9).toFixed(1) + ' GB' : (n / 1e6).toFixed(1) + ' MB';
+const size = n => n >= 1e9 ? (n / 1e9).toFixed(1) + ' GB' : n >= 1e5 ? (n / 1e6).toFixed(1) + ' MB' : Math.max(1, Math.round(n / 1e3)) + ' kB';
 
 async function send(url, body) {
   const reply = await fetch(url, { method: 'POST', headers: { 'X-MomentReel': '1' }, body });
@@ -139,7 +160,8 @@ function upload(url, file, label) {
     const x = new XMLHttpRequest();
     x.open('POST', url);
     x.setRequestHeader('X-MomentReel', '1');
-    x.upload.onprogress = e => { if (e.lengthComputable) $('uploading').textContent = label + ' ' + Math.round(100 * e.loaded / e.total) + '%'; };
+    $('uploading').textContent = 'Uploaden: ' + label;
+    x.upload.onprogress = e => { if (e.lengthComputable) { $('upbar').hidden = false; $('upbar').value = 100 * e.loaded / e.total; } };
     x.onload = () => {
       if (x.status === 200) return done();
       let message = 'Uploaden lukte niet (' + x.status + ')';
@@ -198,7 +220,18 @@ function draw(force) {
   $('total').textContent = order.length + (order.length === 1 ? ' bestand, ' : ' bestanden, samen ') + size(state.files.reduce((n, f) => n + f.size, 0));
   $('musicname').textContent = state.music || 'Geen muziek';
   $('nomusic').hidden = !state.music;
+  $('volumes').hidden = !state.music;
+  $('empty').hidden = !!order.length || uploading;
+  if (!uploading) $('upbar').hidden = true;
+  // Only offer what has an effect.
+  const combine = $('combine').checked;
+  $('title').disabled = !combine;
+  $('title_on_picture').disabled = !combine || !$('title').value.trim();
+  $('secondsrow').hidden = !state.files.some(f => f.photo);
   $('make').disabled = running || uploading || !order.length;
+  $('make').textContent = running ? 'Bezig…' : !combine && order.length > 1 ? `Maak ${order.length} video's` : 'Maak video';
+  $('hint').textContent = running ? 'Je mag deze pagina sluiten; de server werkt door.'
+    : uploading ? 'Wacht tot het uploaden klaar is.' : !order.length ? 'Voeg eerst een video of foto toe.' : '';
   const j = state.job;
   $('job').hidden = !j.status && !running;
   $('bar').value = j.total ? j.done / j.total : 0;
@@ -208,6 +241,11 @@ function draw(force) {
   $('stop').hidden = !running;
   $('question').hidden = !j.question;
   $('asked').textContent = j.question || '';
+  if (wasRunning && !running && state.results.length) {
+    $('made').scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'nearest' });
+  }
+  if (wasRunning && !running && j.status.startsWith('Niet gelukt')) $('details').open = true;
+  wasRunning = running;
 }
 
 async function refresh() {
@@ -266,7 +304,7 @@ $('make').onclick = () => {
 };
 $('stop').onclick = () => act('/api/stop');
 for (const b of document.querySelectorAll('[data-answer]')) b.onclick = () => act('/api/answer?a=' + b.dataset.answer);
-for (const id of settings) $(id).onchange = remember;
+for (const id of settings) $(id).oninput = () => { remember(); draw(); };
 restore();
 refresh();
 </script>
