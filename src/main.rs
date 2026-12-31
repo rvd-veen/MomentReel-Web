@@ -222,6 +222,7 @@ fn handle(app: &Arc<App>, mut request: Request) {
             Err((code, nl, en)) => text(request, code, "application/json", json!({ "error": pick(lang, &nl, &en) }).to_string()),
         },
         (Method::Get, "/api/thumb") => thumb(app, request, &query(&url, "id")),
+        (Method::Get, "/api/source") => source(app, request, &query(&url, "id")),
         (Method::Get, "/api/preview") => preview(app, request, &query(&url, "path")),
         (Method::Get, "/api/download") => download(app, request, &query(&url, "name"), query(&url, "inline") == "1"),
         (Method::Get, "/api/demo") => {
@@ -616,6 +617,32 @@ fn state(app: &App, lang: Lang) -> Value {
     })
 }
 
+/// What the page asks to change about one file; anything odd counts as unchanged.
+fn edit_of(wanted: &Value) -> convert::Edit {
+    let seconds = |name: &str| wanted[name].as_f64().filter(|s| s.is_finite() && *s > 0.0);
+    convert::Edit {
+        turns: (wanted["turns"].as_u64().unwrap_or(0) % 4) as u8,
+        start: seconds("start").unwrap_or(0.0),
+        end: seconds("end"),
+        mirror: wanted["mirror"].as_bool().unwrap_or(false),
+        tilt: wanted["tilt"].as_i64().unwrap_or(0).clamp((-convert::TILT).into(), convert::TILT.into()) as i8,
+        light: wanted["light"].as_i64().unwrap_or(0).clamp(-1, 1) as i8,
+        mute: wanted["mute"].as_bool().unwrap_or(false),
+        speed: match wanted["speed"].as_f64() {
+            Some(f) if f < 1.0 => convert::Speed::Slow,
+            Some(f) if f > 1.0 => convert::Speed::Fast,
+            _ => convert::Speed::Normal,
+        },
+    }
+}
+
+/// The file itself, to look at while changing it.
+fn source(app: &App, request: Request, id: &str) {
+    let file = upload(app, id);
+    let name = file.as_ref().and_then(|f| f.file_name()).map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+    send_video(request, file, &name, true);
+}
+
 fn make(app: &Arc<App>, wanted: &Value) -> Reply {
     let ids: Vec<&str> = wanted["ids"].as_array().map(|a| a.iter().filter_map(Value::as_str).collect()).unwrap_or_default();
     let sources: Vec<PathBuf> = ids.iter().filter_map(|id| upload(app, id)).collect();
@@ -651,7 +678,7 @@ fn make(app: &Arc<App>, wanted: &Value) -> Reply {
         gpu: flag("card"),
         encoders: if flag("card") { convert::CARD_ENCODERS.to_vec() } else { Vec::new() },
         card_fails_at: None,
-        edits: Vec::new(),
+        edits: ids.iter().map(|id| edit_of(&wanted["edits"][*id])).collect(),
         fade: flag("fade"),
         title: (combine && !title.is_empty()).then(|| convert::Title { text: title, on_picture: flag("title_on_picture") }),
         limit: None,
@@ -765,6 +792,19 @@ fn byte_range(range: &str, length: u64) -> Option<(u64, u64)> {
     (first <= last).then_some((first, last))
 }
 
+/// By the name; only pictures and videos are ever sent.
+fn content_type(name: &str) -> &'static str {
+    match name.rsplit('.').next().unwrap_or_default().to_ascii_lowercase().as_str() {
+        "jpg" | "jpeg" => "image/jpeg",
+        "png" => "image/png",
+        "webp" => "image/webp",
+        "bmp" => "image/bmp",
+        "mov" => "video/quicktime",
+        "webm" => "video/webm",
+        _ => "video/mp4",
+    }
+}
+
 /// Sends a result. Phones only play a video when parts of it can be asked for.
 fn download(app: &App, request: Request, name: &str, inline: bool) {
     send_video(request, result_file(app, name), name, inline);
@@ -782,7 +822,8 @@ fn send_video(request: Request, file: Option<PathBuf>, name: &str, inline: bool)
     }
     let how = if inline { "inline" } else { "attachment" };
     let mut headers = vec![
-        header("Content-Type", "video/mp4"),
+        header("Content-Type", content_type(name)),
+        header("X-Content-Type-Options", "nosniff"),
         header("Accept-Ranges", "bytes"),
         header("Content-Disposition", &format!("{how}; filename*=UTF-8''{}", percent_encode(name))),
     ];

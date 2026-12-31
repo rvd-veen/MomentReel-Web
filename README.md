@@ -28,6 +28,10 @@ Met *Nieuwe video* begin je opnieuw: de lijst, titel, muziek en instellingen wor
 
 De stijl: ronde kaarten, een glazen balk bovenin en onderin, en grote knoppen die op een telefoon goed te raken zijn.
 
+### Een bestand aanpassen
+
+Met ✎ naast een bestand kun je draaien, spiegelen en het begin en eind kiezen. Onder **Meer aanpassen** staan kantelen (rechtzetten), helderheid, snelheid en geluid. Je eigen bestand blijft zoals het was. Het voorbeeld werkt voor bestanden die je browser kan afspelen.
+
 ### Wat je kunt instellen
 
 | Instelling | Wat het doet |
@@ -136,6 +140,10 @@ The page works on a phone and on a computer, in English or Dutch. Choose **EN** 
 <p align="center"><img src="docs/en-donker.png" width="300" alt="Dark mode"><br><sub>On a device in dark mode the page is dark.</sub></p>
 
 The look: rounded cards, a glass bar at the top and bottom, and large buttons that are easy to hit on a phone.
+
+### Changing a file
+
+Use ✎ next to a file to turn or mirror it and choose start and end. **More changes** has tilt (straighten), brightness, speed and sound. Your own file stays as it was. The preview works for files your browser can play.
 
 ### Settings
 

@@ -105,6 +105,17 @@
   .seg button[aria-pressed=true] { background:var(--card); }
   .advice, li img, video { border-radius:14px; }
   dialog { border-radius:26px; border-color:var(--line); }
+  #editor h2 { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  #stage { flex:none; height:min(34vh, 280px); display:flex; align-items:center; justify-content:center; overflow:hidden; background:#000; border-radius:14px; }
+  #frame { display:flex; align-items:flex-start; overflow:hidden; max-width:100%; max-height:100%; }
+  #stage img, #stage video { border-radius:0; margin:0; display:block; width:auto; height:min(34vh, 280px); max-width:100%; }
+  #editor .field { flex-wrap:wrap; }
+  #editor .scroll { flex:1; min-height:0; overflow:auto; display:flex; flex-direction:column; gap:10px; }
+  #editor .scroll > * { flex:none; }
+  #editor .stack { display:grid; grid-template-columns:1fr auto; gap:4px; margin:6px 0; }
+  #editor .stack input { grid-column:1 / -1; width:100%; min-height:44px; }
+  #editor summary { min-height:44px; display:flex; align-items:center; cursor:pointer; }
+  #editor button[aria-pressed=true]:not(.seg button) { background:var(--accent); color:#fff; }
   dialog::backdrop { background:rgba(0,0,0,.4); -webkit-backdrop-filter:blur(8px); backdrop-filter:blur(8px); }
   .field input[type=checkbox]:not([hidden]) { appearance:none; -webkit-appearance:none; width:46px; height:28px; border-radius:999px; background:rgba(120,120,128,.4); position:relative; cursor:pointer; margin:0; }
   .field input[type=checkbox]:not([hidden])::after { content:""; position:absolute; top:2px; left:2px; width:24px; height:24px; border-radius:50%; background:#fff; box-shadow:0 2px 5px rgba(0,0,0,.3); transition:left .2s; }
@@ -240,6 +251,27 @@
     <dl id="summary"></dl>
     <div class="two"><button id="change">Aanpassen</button><button id="agree" class="main">Akkoord, maak video</button></div>
   </dialog>
+  <dialog id="editor" aria-labelledby="edittitle">
+    <h2 id="edittitle">Aanpassen</h2>
+    <div id="stage"><div id="frame"><img id="editimage" alt="" hidden><video id="editvideo" playsinline preload="metadata" hidden></video></div></div>
+    <div class="scroll">
+      <button type="button" id="editplay">Afspelen</button>
+      <div class="two"><button type="button" id="turn">Draaien</button><button type="button" id="mirror" aria-pressed="false">Spiegelen</button></div>
+      <div id="trim">
+        <label class="stack"><span>Begint bij</span> <output id="startat"></output><input type="range" id="trimstart" min="0" step="0.1"></label>
+        <label class="stack"><span>Stopt bij</span> <output id="endat"></output><input type="range" id="trimend" min="0" step="0.1"></label>
+      </div>
+      <details id="moreedits"><summary>Meer aanpassen</summary>
+        <label class="stack"><span>Kantelen (rechtzetten)</span> <output id="tiltat"></output><input type="range" id="tilt" min="-15" max="15" step="1"></label>
+        <div class="field"><span>Helderheid</span><div class="seg" data-edit="light"><button type="button" data-value="-1">Donkerder</button><button type="button" data-value="0">Normaal</button><button type="button" data-value="1">Lichter</button></div></div>
+        <div id="motion">
+          <div class="field"><span>Snelheid</span><div class="seg" data-edit="speed"><button type="button" data-value="0.5">Half</button><button type="button" data-value="1">Normaal</button><button type="button" data-value="2">2× snel</button></div></div>
+          <label class="field"><span>Geluid van deze video</span><input type="checkbox" id="ownsound" role="switch"></label>
+        </div>
+      </details>
+    </div>
+    <div class="two"><button type="button" id="editreset">Zet terug</button><button type="button" id="editdone" class="main">Klaar</button></div>
+  </dialog>
   <dialog id="browser" aria-labelledby="browsertitle">
     <h2 id="browsertitle"></h2>
     <div class="row"><button id="up">Map omhoog</button><span id="where" class="soft"></span></div>
@@ -267,6 +299,9 @@ let order = [], files = new Map(), state = null, uploading = false, timer, shown
 
 // The page is written in Dutch; this is the English for each of its texts.
 const EN = {
+  'aangepast': 'changed', 'Draaien': 'Turn', 'Spiegelen': 'Mirror', 'Begint bij': 'Starts at', 'Stopt bij': 'Stops at', 'Meer aanpassen': 'More changes',
+  'Kantelen (rechtzetten)': 'Tilt (straighten)', 'Helderheid': 'Brightness', 'Donkerder': 'Darker', 'Lichter': 'Lighter', 'Snelheid': 'Speed', 'Half': 'Half', '2× snel': '2× fast',
+  'Geluid van deze video': 'Sound of this video', 'Zet terug': 'Put back', 'Klaar': 'Done', 'Pauze': 'Pause', 'Deze browser kan dit niet afspelen': 'This browser cannot play this',
   "Van je video's en foto's één filmpje": 'Your videos and photos in one film',
   "Video's en foto's": 'Videos and photos', '+ Toevoegen': '+ Add',
   "Nog niets toegevoegd. Kies video's of foto's (JPG, PNG, WEBP of BMP). Je originelen blijven ongewijzigd.": 'Nothing added yet. Choose videos or photos (JPG, PNG, WEBP or BMP). Your originals stay unchanged.',
@@ -334,17 +369,20 @@ function translate() {
   for (const apply of fixed) apply();
 }
 
+let edits = {};
+const keepEdits = () => remember();
 function remember() {
   try {
     const values = {};
     for (const id of settings) values[id] = $(id).type === 'checkbox' ? $(id).checked : $(id).value;
-    localStorage.setItem('momentreel', JSON.stringify({ order, values }));
+    localStorage.setItem('momentreel', JSON.stringify({ order, values, edits }));
   } catch (e) {}
 }
 function restore() {
   try {
     const saved = JSON.parse(localStorage.getItem('momentreel'));
     order = saved.order || [];
+    edits = saved.edits || {};
     for (const [id, v] of Object.entries(saved.values)) if (settings.includes(id)) $(id)[$(id).type === 'checkbox' ? 'checked' : 'value'] = v;
     if (saved.values.device === undefined) $('device').value = { 0: 0, 3: 1, 4: 1, 6: 1, 7: 1, 5: 2 }[$('format').value] ?? 3;
     picked = true;
@@ -399,14 +437,15 @@ function move(i, by) {
 function draw(force) {
   if (!state) return;
   const running = state.job.running;
-  const key = JSON.stringify([order, state.files.map(f => f.id), state.results, running, lang]);
+  const key = JSON.stringify([order, state.files.map(f => f.id), state.results, running, lang, edits]);
   if (force || key !== shown) {
     shown = key;
     $('files').replaceChildren(...order.map((id, i) => {
       const f = files.get(id);
       const img = document.createElement('img');
       img.src = '/api/thumb?id=' + id; img.alt = ''; img.loading = 'lazy';
-      return row(img, named(f.name, f.date.slice(8, 10) + '-' + f.date.slice(5, 7) + '-' + f.date.slice(0, 4) + ' · ' + size(f.size) + (f.local ? ' · ' + T('op de server') : '')),
+      return row(img, named(f.name, f.date.slice(8, 10) + '-' + f.date.slice(5, 7) + '-' + f.date.slice(0, 4) + ' · ' + size(f.size) + (f.local ? ' · ' + T('op de server') : '') + (edits[id] ? ' · ' + T('aangepast') : '')),
+        button('✎', T('Aanpassen'), () => openEdit(id), running),
         button('↑', T('Eerder in de video'), () => move(i, -1), i === 0),
         button('↓', T('Later in de video'), () => move(i, 1), i === order.length - 1),
         button('✕', T('Verwijderen'), () => act('/api/delete?id=' + id), running));
@@ -581,12 +620,92 @@ $('sort').onchange = () => {
   remember(); draw(true);
 };
 function start(demo) {
-  const wanted = { ids: order, demo };
+  const wanted = { ids: order, demo, edits };
   for (const id of settings) wanted[id] = $(id).type === 'checkbox' ? $(id).checked : $(id).value;
   for (const id of ['format','quality','seconds','music_volume','video_volume','load']) wanted[id] = Number(wanted[id]);
   $('make').disabled = $('demo').disabled = true;
   act('/api/make', JSON.stringify(wanted));
 }
+// Changes per file; the file itself is never changed.
+const PLAIN = { turns: 0, mirror: false, tilt: 0, light: 0, speed: 1, mute: false, start: 0, end: null };
+let editing = null, change = null, duration = 0;
+const stamp = s => Math.floor(s / 60) + ':' + (s % 60).toFixed(1).padStart(4, '0');
+function openEdit(id) {
+  editing = id; change = { ...PLAIN, ...edits[id] }; duration = 0;
+  const f = files.get(id), photo = /\.(jpe?g|png|webp|bmp)$/i.test(f.name), video = $('editvideo'), image = $('editimage');
+  $('edittitle').textContent = f.name;
+  video.hidden = photo; image.hidden = !photo;
+  $('trim').hidden = $('motion').hidden = $('editplay').hidden = photo;
+  if (photo) image.src = '/api/source?id=' + id;
+  else { video.poster = '/api/thumb?id=' + id; video.src = '/api/source?id=' + id; $('trim').hidden = true; }
+  $('moreedits').open = change.tilt !== 0 || change.light !== 0 || change.speed !== 1 || change.mute;
+  paint(); $('editor').showModal();
+}
+$('editimage').onload = () => paint();
+$('editvideo').onloadedmetadata = () => {
+  const v = $('editvideo'); v.style.aspectRatio = v.videoWidth + ' / ' + v.videoHeight;
+  duration = $('editvideo').duration;
+  if (!(duration > 1) || !isFinite(duration)) return;
+  $('trim').hidden = false;
+  $('trimstart').max = duration - 1; $('trimend').max = duration;
+  paint(); $('editvideo').currentTime = change.start;
+};
+function paint() {
+  // As the server does it: turn, mirror, then straighten and cut off the black corners.
+  const sideways = change.turns % 2 === 1;
+  $('frame').style.transform = `scale(${sideways ? 0.6 : 1}) scaleX(${change.mirror ? -1 : 1}) rotate(${change.turns * 90}deg)`;
+  const angle = change.tilt * Math.PI / 180;
+  for (const el of [$('editimage'), $('editvideo')]) {
+    const r = (el.videoWidth || el.naturalWidth || 1) / (el.videoHeight || el.naturalHeight || 1);
+    const zoom = Math.cos(angle) + Math.sin(Math.abs(angle)) * Math.max(r, 1 / r);
+    el.style.transform = `rotate(${change.mirror ? -change.tilt : change.tilt}deg) scale(${zoom})`;
+    el.style.filter = change.light ? `brightness(${1 + change.light * 0.18})` : '';
+  }
+  $('mirror').setAttribute('aria-pressed', change.mirror);
+  $('tilt').value = change.tilt; $('tiltat').textContent = change.tilt + '°';
+  $('ownsound').checked = !change.mute;
+  for (const seg of document.querySelectorAll('.seg[data-edit]')) for (const b of seg.children) b.setAttribute('aria-pressed', Number(b.dataset.value) === change[seg.dataset.edit]);
+  const video = $('editvideo');
+  video.muted = change.mute; video.defaultPlaybackRate = video.playbackRate = change.speed;
+  if (duration) {
+    const end = change.end ?? duration;
+    $('trimstart').value = change.start; $('trimend').value = end;
+    $('startat').textContent = stamp(change.start); $('endat').textContent = stamp(end);
+  }
+  $('editplay').textContent = video.paused ? T('Afspelen') : T('Pauze');
+}
+$('turn').onclick = () => { change.turns = (change.turns + 1) % 4; paint(); };
+$('mirror').onclick = () => { change.mirror = !change.mirror; paint(); };
+$('tilt').oninput = () => { change.tilt = Number($('tilt').value); paint(); };
+$('ownsound').onchange = () => { change.mute = !$('ownsound').checked; paint(); };
+for (const seg of document.querySelectorAll('.seg[data-edit]')) for (const b of seg.children) b.onclick = () => { change[seg.dataset.edit] = Number(b.dataset.value); paint(); };
+$('trimstart').oninput = () => {
+  change.start = Number($('trimstart').value);
+  if (change.end !== null && change.end < change.start + 1) change.end = change.start + 1;
+  $('editvideo').pause(); $('editvideo').currentTime = change.start; paint();
+};
+$('trimend').oninput = () => {
+  const end = Math.max(1, Number($('trimend').value));
+  change.end = end > duration - 0.05 ? null : end;
+  if (change.start > end - 1) change.start = end - 1;
+  $('editvideo').pause(); $('editvideo').currentTime = Math.max(0, end - 0.1); paint();
+};
+$('editplay').onclick = () => {
+  const video = $('editvideo');
+  if (!video.paused) return video.pause();
+  if (video.currentTime < change.start || video.currentTime >= (change.end ?? duration) - 0.2) video.currentTime = change.start;
+  video.play().catch(() => { $('editplay').textContent = T('Deze browser kan dit niet afspelen'); });
+};
+$('editvideo').onplay = $('editvideo').onpause = () => { $('editplay').textContent = $('editvideo').paused ? T('Afspelen') : T('Pauze'); };
+$('editvideo').ontimeupdate = () => { if (change && change.end !== null && $('editvideo').currentTime >= change.end) $('editvideo').pause(); };
+$('editreset').onclick = () => { change = { ...PLAIN }; paint(); };
+$('editdone').onclick = () => $('editor').close();
+$('editor').onclose = () => {
+  $('editvideo').pause(); $('editvideo').removeAttribute('src'); $('editvideo').load(); $('editimage').removeAttribute('src');
+  if (JSON.stringify(change) === JSON.stringify(PLAIN)) delete edits[editing]; else edits[editing] = change;
+  keepEdits(); draw(true);
+};
+
 function summary() {
   const chosenText = id => $(id).selectedOptions[0].textContent;
   const rows = [
@@ -627,6 +746,7 @@ for (const b of document.querySelectorAll('[data-answer]')) b.onclick = () => ac
 for (const id of settings) $(id).oninput = () => { if (id === 'format') picked = true; remember(); draw(); };
 $('useadvice').onclick = () => { picked = false; $('format').value = advised(); remember(); draw(); };
 $('lang').onchange = () => {
+  if ($('editor').open) $('editor').close();
   lang = $('lang').value;
   try { localStorage.setItem('momentreel-lang', lang); } catch (e) {}
   $('error').textContent = '';

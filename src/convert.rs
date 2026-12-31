@@ -173,6 +173,58 @@ pub struct Edit {
     pub start: f64,
     /// Where a video stops, in seconds from its start.
     pub end: Option<f64>,
+    /// Left and right swapped, after turning.
+    pub mirror: bool,
+    /// Degrees clockwise to straighten a slanted picture, within `TILT`.
+    pub tilt: i8,
+    pub speed: Speed,
+    /// Darker (-1), as it is (0) or lighter (1).
+    pub light: i8,
+    /// Without the sound of the video itself; music stays.
+    pub mute: bool,
+}
+
+/// The largest angle for straightening, in degrees either way.
+pub const TILT: i8 = 15;
+
+#[derive(Clone, Copy, PartialEq, Debug, Default)]
+pub enum Speed {
+    Slow,
+    #[default]
+    Normal,
+    Fast,
+}
+
+impl Speed {
+    pub fn factor(self) -> f64 {
+        match self {
+            Speed::Slow => 0.5,
+            Speed::Normal => 1.0,
+            Speed::Fast => 2.0,
+        }
+    }
+}
+
+/// The filters that change how a picture looks, for in front of the scaling.
+pub fn picture_filter(edit: &Edit) -> String {
+    let mut filter = quarter_turns(edit.turns).to_string();
+    if edit.mirror {
+        filter.push_str("hflip,");
+    }
+    let tilt = edit.tilt.clamp(-TILT, TILT);
+    if tilt != 0 {
+        // Turned a little, then cut to the largest part of the same shape without black corners.
+        let angle = f64::from(tilt).to_radians();
+        let (cos, sin) = (angle.cos(), angle.sin().abs());
+        let fit = format!("({cos:.6}+{sin:.6}*max(iw/ih,ih/iw))");
+        filter.push_str(&format!("rotate={angle:.6}:ow=iw:oh=ih,crop=w='2*trunc(iw/(2*{fit}))':h='2*trunc(ih/(2*{fit}))',"));
+    }
+    match edit.light.signum() {
+        1 => filter.push_str("eq=brightness=0.08:gamma=1.1,"),
+        -1 => filter.push_str("eq=brightness=-0.08:gamma=0.92,"),
+        _ => {}
+    }
+    filter
 }
 
 /// A short opening with a text.
@@ -199,7 +251,7 @@ pub fn quarter_turns(turns: u8) -> &'static str {
 
 /// The part of one source that ends up in the video.
 struct Part {
-    turns: u8,
+    edit: Edit,
     start: f64,
     /// Seconds in the result, when known.
     length: Option<f64>,
@@ -223,25 +275,48 @@ fn part(job: &Job, tools: &Tools, i: usize) -> Part {
             length = end.or(full).map(|e| e - start);
         }
     }
+    // From here on the length is that of the result.
+    if !photo {
+        length = length.map(|l| l / edit.speed.factor());
+    }
     if let Some(limit) = job.limit {
         if length.is_none_or(|l| l > limit) {
             (length, cut) = (Some(limit), true);
         }
     }
-    Part { turns: edit.turns, start, length, cut }
+    Part { edit, start, length, cut }
 }
 
-/// Adds turning, cutting and fading to the FFmpeg arguments of one part.
+/// Adds the changes to the picture and sound, cutting and fading to the FFmpeg arguments of one part.
 fn adjust(mut args: Vec<OsString>, part: &Part, fade: bool) -> Vec<OsString> {
     let mut extra: Vec<OsString> = Vec::new();
+    // A photo, or a video without sound, gets silence; there is nothing to change about that.
+    let silence = args.iter().any(|a| a.to_string_lossy().starts_with("anullsrc="));
+    let speed = if args.iter().any(|a| a == "image2") { Speed::Normal } else { part.edit.speed };
+    let mut sound: Vec<String> = Vec::new();
+    if !silence {
+        if speed != Speed::Normal {
+            sound.push(format!("atempo={}", speed.factor()));
+        }
+        if part.edit.mute {
+            sound.push("volume=0".into());
+        }
+    }
     if let Some(i) = args.iter().position(|a| a == "-vf") {
-        let mut filter = args[i + 1].to_string_lossy().replacen("scale=", &format!("{}scale=", quarter_turns(part.turns)), 1);
+        let mut before = picture_filter(&part.edit);
+        if speed != Speed::Normal {
+            before.push_str(&format!("setpts=PTS/{},", speed.factor()));
+        }
+        let mut filter = args[i + 1].to_string_lossy().replacen("scale=", &format!("{before}scale="), 1);
         if let Some(length) = part.length.filter(|_| fade) {
             let (d, out) = fade_times(length);
             filter.push_str(&format!(",fade=t=in:st=0:d={d:.3},fade=t=out:st={out:.3}:d={d:.3}"));
-            extra.extend(os(&["-af", &format!("afade=t=in:st=0:d={d:.3},afade=t=out:st={out:.3}:d={d:.3}")]));
+            sound.push(format!("afade=t=in:st=0:d={d:.3},afade=t=out:st={out:.3}:d={d:.3}"));
         }
         args[i + 1] = filter.into();
+    }
+    if !sound.is_empty() {
+        extra.extend(os(&["-af", &sound.join(",")]));
     }
     if let Some(length) = part.length.filter(|_| part.cut) {
         extra.extend(os(&["-t", &format!("{length:.3}")]));
