@@ -641,11 +641,12 @@ fn state(app: &App, lang: Lang) -> Value {
         // The date is written last: without it the upload is still being handled.
         let date = fs::read_to_string(e.path().join(".date")).ok()?;
         let size = file.metadata().ok()?.len();
-        if let Some((w, h)) = dimensions(app, &e.path(), &file) {
+        let shape = dimensions(app, &e.path(), &file);
+        if let Some((w, h)) = shape {
             measured.push((convert::is_photo(&file), w, h));
         }
         let source = fs::read_to_string(e.path().join(".source")).unwrap_or_default();
-        Some(json!({ "source": source, "id": id, "name": convert::file_name(&file), "date": date, "size": size, "photo": convert::is_photo(&file), "local": file.is_symlink(),
+        Some(json!({ "source": source, "id": id, "name": convert::file_name(&file), "width": shape.map(|s| s.0), "height": shape.map(|s| s.1), "date": date, "size": size, "photo": convert::is_photo(&file), "local": file.is_symlink(),
             "seconds": if convert::is_photo(&file) { None } else { seconds_of(app, &e.path().join(".seconds"), &file) } }))
     }).collect();
     estimate_by_number(&mut files);

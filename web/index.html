@@ -82,6 +82,8 @@
   .seg button:disabled { opacity:.45; }
   .advice { margin:8px 0; padding:8px 10px; border-radius:8px; background:color-mix(in srgb, var(--accent) 10%, var(--card)); }
   .advice strong { display:block; font-size:15px; }
+  #sharpness { font-size:13px; color:#8a5a00; margin:4px 0; }
+  @media (prefers-color-scheme: dark) { #sharpness { color:#ffc95c; } }
   .two { display:flex; gap:8px; }
   .two > * { flex:1; }
   .two .main { width:auto; }
@@ -152,6 +154,10 @@
   @media (max-width:480px) { header { gap:6px; padding-left:8px; } header img { width:30px; height:30px; } header h1 { font-size:17px; } header button { font-size:14px; min-width:0; padding:7px 9px; } header select { min-width:0; width:60px; padding-left:8px; padding-right:4px; } }
   @media (max-width:360px) { header img { display:none; } }
   @media (min-width:900px) { main > section { grid-column:1; } main > .actionbar { grid-column:1; position:static; } main > #setup { grid-row:2 / span 4; top:84px; max-height:calc(100vh - 96px); } }
+  /* Large text on a small screen: controls move to the next line instead of running off. */
+  html[data-text=large] .field { flex-wrap:wrap; }
+  @media (max-width:480px) { html[data-text=large] header img { display:none; } html[data-text=large] header h1 { font-size:16px; } html[data-text=large] header button { font-size:13px; padding:6px 7px; } html[data-text=large] #transition button { padding:4px 8px; } }
+  header h1 { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
 </style>
 </head>
 <body>
@@ -185,7 +191,7 @@
   </section>
 
   <section id="setup">
-    <h2>Waarvoor?</h2>
+    <h2>Waar is je video voor?</h2>
     <div class="devices">
       <button type="button" data-device="0" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="11" r="8"/><path d="M7 21h10"/></svg><span>Memory ball</span></button>
       <button type="button" data-device="1" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="12" rx="1.5"/><path d="M8 21h8"/></svg><span>Tv</span></button>
@@ -212,6 +218,7 @@
     <label class="field" id="qualityrow">Kwaliteit
       <select id="quality"><option value="0">Normaal</option><option value="1">Hoog</option><option value="2">Beste</option></select>
     </label>
+    <div id="sharpness" role="status" hidden></div>
     <div class="field">Beeld <input id="fill" type="checkbox" hidden><span class="seg" data-for="fill"><button type="button" data-value="0">Alles zien</button><button type="button" data-value="1">Vullen</button></span></div>
     <div class="field">Overgang <input id="fade" type="checkbox" hidden><input id="director" type="checkbox" checked hidden><span class="seg" id="transition"><button type="button" data-value="smooth">Vloeiend</button><button type="button" data-value="black">Via zwart</button><button type="button" data-value="none">Geen</button></span></div>
     <div class="soft" id="smoothhint">Als een regisseur: beelden vloeien in elkaar over. Zit er meer dan zes uur tussen, dan eerst even naar zwart.</div>
@@ -256,6 +263,7 @@
     <div class="soft">Half gebruikt de helft van de processorkernen, rustig een kwart. De videokaart valt hier niet onder.</div>
     <label class="field">Video maken met de videokaart <input id="card" type="checkbox" checked></label>
     <div class="soft">Sneller. Hapert je video of speelt hij niet goed af, zet dit dan uit.</div>
+    <div class="field">Tekstgrootte <span class="seg" id="textsize"><button type="button" data-value="small">Klein</button><button type="button" data-value="normal">Normaal</button><button type="button" data-value="large">Groot</button></span></div>
   </section>
 
   <div class="two actionbar"><button id="demo" disabled>Korte demo</button><button id="make" class="main" disabled>Maak video…</button></div>
@@ -347,6 +355,8 @@ const EN = {
   '2K en 4K duren langer en geven grote bestanden. Kleiner beeldmateriaal wordt er niet scherper van.': '2K and 4K take longer and make large files. Smaller material does not get sharper.', 'Telefoon 1080×1920': 'Phone 1080×1920',
   'Past bij je bestanden': 'Suits your files', 'Kies dit': 'Use this', 'Voor je memory ball blijft 480 × 480 het beste.': 'For your memory ball, 480 × 480 stays best.',
   '2K en 4K duren langer en geven grote bestanden. Kleiner beeldmateriaal wordt er niet scherper van.': '2K and 4K take longer and make large files. Smaller material does not get sharper.',
+  'Waar is je video voor?': 'What is your video for?', 'Tekstgrootte': 'Text size', 'Klein': 'Small', 'Groot': 'Large',
+  'Je bestanden zijn zelf niet heel scherp. Een hogere kwaliteit maakt vooral het bestand groter.': 'Your files are not very sharp themselves. A higher quality mostly makes the file larger.',
   'Kwaliteit': 'Quality', 'Normaal': 'Normal', 'Hoog': 'High', 'Beste': 'Best',
   'Samenvoegen tot één video': 'Join into one video', 'Beeld vullen (randen wegsnijden)': 'Fill the screen (crop edges)', 'Zachte overgangen': 'Soft transitions',
   'Seconden per foto': 'Seconds per photo', 'Titel aan het begin': 'Title at the start', 'niet verplicht': 'optional', 'Titel over het eerste beeld': 'Title over the first picture',
@@ -672,6 +682,21 @@ function advised() {
   if (d === 2) return '5';
   return a;
 }
+// Never sharper than the original; say so before a needlessly large file is made.
+function sharpness() {
+  const known = ((state && state.files) || []).filter(f => f.width && f.height);
+  const [, w, h] = $('format').selectedOptions[0].textContent.match(/(\d+)\s*×\s*(\d+)/).map(Number);
+  let text = '';
+  if (known.length && known.every(f => Math.min(w / f.width, h / f.height) > 1.05)) {
+    const top = known.reduce((a, b) => a.width * a.height >= b.width * b.height ? a : b), size = top.width + ' × ' + top.height;
+    text = lang === 'en' ? `Your files are no larger than ${size}. Larger is not sharper, only a heavier file.`
+      : `Je bestanden zijn niet groter dan ${size}. Groter wordt niet scherper, alleen een zwaarder bestand.`;
+  } else if (known.length && device() !== 0 && $('quality').value !== '0' && known.every(f => Math.min(f.width, f.height) < 720)) {
+    text = T('Je bestanden zijn zelf niet heel scherp. Een hogere kwaliteit maakt vooral het bestand groter.');
+  }
+  $('sharpness').textContent = text;
+  $('sharpness').hidden = !text;
+}
 function devices() {
   const d = device(), format = $('format');
   for (const b of document.querySelectorAll('[data-device]')) b.setAttribute('aria-pressed', Number(b.dataset.device) === d);
@@ -685,6 +710,7 @@ function devices() {
   $('qualityrow').hidden = d === 0;
   $('formatrow').hidden = d === 0 || d === 4;
   $('big').hidden = Number(format.value) < 6;
+  sharpness();
   const upright = state.advice === 5;
   let text = T('Vast formaat: 480 × 480'), why = T('Meer pixels kan de bol niet tonen.');
   if (d !== 0) {
@@ -945,6 +971,18 @@ $('stop').onclick = () => act('/api/stop');
 for (const b of document.querySelectorAll('[data-answer]')) b.onclick = () => act('/api/answer?a=' + b.dataset.answer);
 for (const id of settings) $(id).oninput = () => { if (id === 'format') picked = true; if (id === 'lively') $('fade').checked = $('lively').checked; remember(); draw(); };
 $('useadvice').onclick = () => { picked = false; $('format').value = advised(); remember(); draw(); };
+const TEXT_SIZES = { small: .9, normal: 1, large: 1.15 };
+function textSize(name) {
+  if (!TEXT_SIZES[name]) name = 'normal';
+  document.documentElement.style.zoom = TEXT_SIZES[name];
+  document.documentElement.dataset.text = name;
+  for (const b of $('textsize').children) b.setAttribute('aria-pressed', b.dataset.value === name);
+}
+for (const b of $('textsize').children) b.onclick = () => {
+  textSize(b.dataset.value);
+  try { localStorage.setItem('momentreel-text', b.dataset.value); } catch (e) {}
+};
+try { textSize(localStorage.getItem('momentreel-text')); } catch (e) { textSize(); }
 $('lang').onchange = () => {
   if ($('editor').open) $('editor').close();
   lang = $('lang').value;

@@ -21,6 +21,8 @@ Maak van losse video's en foto's één filmpje, met muziek, een titel en vloeien
 
 ### ✨ Nieuw
 
+- **Eerlijk over scherpte:** kies je een groter formaat dan je bestanden zelf zijn, dan zegt de pagina dat het niet scherper wordt.
+- **Tekstgrootte kiezen:** klein, normaal of groot.
 - **Vloeiende overgangen, zoals een regisseur.** Na meer dan zes uur gaat het eerst even naar zwart. Kies anders *Via zwart* of *Geen*.
 - **Geluid in balans.** Alle video's klinken ongeveer even hard, en de muziek gaat zachter bij stemmen of andere geluiden. Allebei uit te zetten.
 - **Stijl kiezen** voor de hele video: Origineel, Levendig, Warm, Koel, Zwart-wit of Nostalgie.
@@ -30,7 +32,7 @@ Maak van losse video's en foto's één filmpje, met muziek, een titel en vloeien
 ### 🎬 In vier stappen
 
 1. **Video's en foto's**: tik op *+ Toevoegen*. De bestanden worden naar je server geüpload. Pas de volgorde aan met ↑ ↓ of sorteer ze.
-2. **Waarvoor?**: tik op *Memory ball*, *Tv*, *Mobiel*, *Anders* of *Socials*. Bij *Socials* kies je het platform (YouTube en Shorts, TikTok, Instagram, Facebook, LinkedIn, X of WhatsApp-status). De passende instellingen worden vooraf ingevuld; pas aan wat je wilt.
+2. **Waar is je video voor?**: tik op *Memory ball*, *Tv*, *Mobiel*, *Anders* of *Socials*. Bij *Socials* kies je het platform (YouTube en Shorts, TikTok, Instagram, Facebook, LinkedIn, X of WhatsApp-status). De passende instellingen worden vooraf ingevuld; pas aan wat je wilt.
 3. **Maken**: bekijk eventueel een *Korte demo*. Tik dan op *Maak video…*, controleer het overzicht en geef akkoord. Je mag de pagina sluiten; de server werkt door.
 4. **Downloaden**: speel het resultaat af in de browser of download het.
 
@@ -132,7 +134,7 @@ Elke map onder `/media` verschijnt in de kiezer. Ook grote mappen blijven handig
 
 | Instelling | Wat het doet |
 |---|---|
-| Waarvoor? | Memory ball, Tv, Mobiel, Anders of Socials, elk met eigen beginwaarden. Socials kent ook staand 4:5 en 1440 × 2560. Formaten: memory ball 480×480, vierkant 720 of 1080, tv 720p, 1080p, 2K (2560×1440) of 4K (3840×2160), telefoon staand. De pagina zegt welk formaat bij je bestanden past |
+| Waar is je video voor? | Memory ball, Tv, Mobiel, Anders of Socials, elk met eigen beginwaarden. Socials kent ook staand 4:5 en 1440 × 2560. Formaten: memory ball 480×480, vierkant 720 of 1080, tv 720p, 1080p, 2K (2560×1440) of 4K (3840×2160), telefoon staand. De pagina zegt welk formaat bij je bestanden past |
 | Belasting server | Hoeveel de server mag werken: vol, half of rustig (helft of kwart van de processorkernen) |
 | Kwaliteit | Normaal, Hoog of Beste; hoger geeft een groter bestand |
 | Samenvoegen tot één video | Aan: alles achter elkaar. Uit: een aparte video per bestand |
@@ -174,6 +176,8 @@ Turn loose videos and photos into one movie, with music, a title and smooth tran
 
 ### ✨ New
 
+- **Honest about sharpness:** pick a size larger than your files and the page tells you it will not get sharper.
+- **Text size:** small, normal or large.
 - **Smooth transitions, like a director.** More than six hours apart, it goes to black first. Or choose *Through black* or *None*.
 - **Balanced sound.** All videos sound about equally loud, and the music goes down when voices or other sounds are heard. Both can be turned off.
 - **Pick a style** for the whole video: Original, Vivid, Warm, Cool, Mono or Nostalgia.
@@ -183,7 +187,7 @@ Turn loose videos and photos into one movie, with music, a title and smooth tran
 ### 🎬 Four steps
 
 1. **Videos and photos**: tap *+ Add*. Files are uploaded to your server. Change the order with ↑ ↓ or sort them.
-2. **What is it for?**: tap *Memory ball*, *TV*, *Mobile*, *Other* or *Socials*. With *Socials* you pick the platform (YouTube and Shorts, TikTok, Instagram, Facebook, LinkedIn, X or WhatsApp status). Suitable settings are filled in; change what you like.
+2. **What is your video for?**: tap *Memory ball*, *TV*, *Mobile*, *Other* or *Socials*. With *Socials* you pick the platform (YouTube and Shorts, TikTok, Instagram, Facebook, LinkedIn, X or WhatsApp status). Suitable settings are filled in; change what you like.
 3. **Make**: watch a *Short demo* if you want. Then tap *Make video…*, check the summary and confirm. You may close the page; the server keeps working.
 4. **Download**: play the result in the browser or download it.
 
@@ -285,7 +289,7 @@ Every folder under `/media` shows up in the picker. Large folders stay easy: sho
 
 | Setting | What it does |
 |---|---|
-| What is it for? | Memory ball, TV, mobile, other or socials, each with its own starting values. Socials also offers portrait 4:5 and 1440 × 2560. Sizes: memory ball 480×480, square 720 or 1080, TV 720p, 1080p, 2K (2560×1440) or 4K (3840×2160), portrait phone. The page says which size suits your files |
+| What is your video for? | Memory ball, TV, mobile, other or socials, each with its own starting values. Socials also offers portrait 4:5 and 1440 × 2560. Sizes: memory ball 480×480, square 720 or 1080, TV 720p, 1080p, 2K (2560×1440) or 4K (3840×2160), portrait phone. The page says which size suits your files |
 | Server load | How much the server may work: full, half or calm (half or a quarter of the processor cores) |
 | Quality | Normal, high or best; higher makes a larger file |
 | Join into one video | On: one video. Off: a separate video per file |
